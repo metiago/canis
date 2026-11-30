@@ -188,8 +188,7 @@ class ServerEndToEndTest {
         }
         KeyValueStore store = new KeyValueStore(databasePath.toString(), secretKeyPath.toString());
         Environment base = tls.environment();
-        Environment env = new Environment(
-                base.password(), base.username(), base.port(), base.serviceCredentials(), secretKeyPath, base.tls());
+        Environment env = new Environment(base.password(), base.username(), base.port(), secretKeyPath, base.tls());
         Server server = new Server(env, store);
         Thread serverThread = new Thread(server::start);
         serverThread.setDaemon(true);
