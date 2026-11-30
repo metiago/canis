@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +41,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,6 +57,7 @@ public final class KeyValueStore {
     private final Path recoveryPath;
     private final Path keyPath;
     private final SymmetricGenerator symmetricGenerator;
+    private final Consumer<ReplacementPoint> replacementPoint;
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private byte[] expectedDigest;
     private Object expectedFileKey;
@@ -65,7 +68,12 @@ public final class KeyValueStore {
     }
 
     public KeyValueStore(String filePath, String secretKeyPath) {
+        this(filePath, secretKeyPath, ignored -> {});
+    }
+
+    KeyValueStore(String filePath, String secretKeyPath, Consumer<ReplacementPoint> replacementPoint) {
         this.symmetricGenerator = new SymmetricGenerator(secretKeyPath);
+        this.replacementPoint = replacementPoint;
         if (filePath == null || filePath.isBlank()) {
             throw new IllegalStateException("CANIS database path is not configured");
         }
@@ -82,30 +90,45 @@ public final class KeyValueStore {
 
     /** Explicit, one-time initialization. Refuses to replace any existing database. */
     public static void initialize(String filePath, String secretKeyPath) {
+        Path database = resolveDatabasePath(filePath);
         SymmetricGenerator cipher = new SymmetricGenerator(secretKeyPath);
-        Path database;
-        try {
-            database = Path.of(filePath).toAbsolutePath().normalize();
-        } catch (InvalidPathException | NullPointerException e) {
-            throw new IllegalStateException("CANIS database path is invalid");
-        }
+
         try {
             requireNoRecoveryFile(database.resolveSibling(database.getFileName() + ".canis-recovery"));
-            byte[] plain = new byte[STORE_MAGIC.length + Integer.BYTES];
-            System.arraycopy(STORE_MAGIC, 0, plain, 0, STORE_MAGIC.length);
-            byte[] encrypted = cipher.encrypt(plain);
-            try (FileChannel output = FileChannel.open(
-                    database, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(encrypted);
-                while (bytes.hasRemaining()) {
-                    output.write(bytes);
-                }
-                output.force(true);
-            }
+            byte[] encryptedHeader = createEncryptedHeader(cipher);
+            writeNewDatabaseFile(database, encryptedHeader);
             logger.info("CANIS database explicitly initialized");
         } catch (Exception e) {
             logger.error("CANIS database initialization rejected");
             throw new IllegalStateException("Unable to initialize CANIS database");
+        }
+    }
+
+    private static Path resolveDatabasePath(String filePath) {
+        if (filePath == null || filePath.isBlank()) {
+            throw new IllegalStateException("CANIS database path is invalid");
+        }
+        try {
+            return Path.of(filePath).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            throw new IllegalStateException("CANIS database path is invalid");
+        }
+    }
+
+    private static byte[] createEncryptedHeader(SymmetricGenerator cipher) throws Exception {
+        byte[] plain = new byte[STORE_MAGIC.length + Integer.BYTES];
+        System.arraycopy(STORE_MAGIC, 0, plain, 0, STORE_MAGIC.length);
+        return cipher.encrypt(plain);
+    }
+
+    private static void writeNewDatabaseFile(Path database, byte[] data) throws IOException {
+        try (FileChannel output = FileChannel.open(
+                database, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            ByteBuffer buffer = ByteBuffer.wrap(data);
+            while (buffer.hasRemaining()) {
+                output.write(buffer);
+            }
+            output.force(true);
         }
     }
 
@@ -166,7 +189,9 @@ public final class KeyValueStore {
             recoveryReserved = true;
             moveExistingDatabase(filePath, recoveryPath);
             oldDatabaseMoved = true;
+            replacementPoint.accept(ReplacementPoint.OLD_MOVED);
             Files.move(temporary, filePath, StandardCopyOption.ATOMIC_MOVE);
+            replacementPoint.accept(ReplacementPoint.NEW_INSTALLED);
             remember(encryptedData);
             Files.delete(recoveryPath);
         } catch (Exception e) {
@@ -191,6 +216,11 @@ public final class KeyValueStore {
 
     static void moveExistingDatabase(Path database, Path recovery) throws IOException {
         Files.move(database, recovery, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    enum ReplacementPoint {
+        OLD_MOVED,
+        NEW_INSTALLED
     }
 
     public void ensureHealthy() {
@@ -238,7 +268,7 @@ public final class KeyValueStore {
         try {
             Files.readAttributes(recovery, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             throw new IOException("Database recovery required");
-        } catch (NoSuchFileException expected) {
+        } catch (NoSuchFileException _) {
             // A confirmed absent recovery file is the only state that permits normal operation.
         }
     }

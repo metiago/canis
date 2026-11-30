@@ -43,6 +43,44 @@ candidate for the previous committed state, not proof that it is current or vali
 establish its matching key, and follow the database recovery sequence above. If no valid pair is
 available, existing encrypted envelopes cannot be recovered through CANIS.
 
+## Filesystem requirements and crash validation
+
+Keep `db.dat`, its temporary files, and `db.dat.canis-recovery` in one directory on one
+filesystem. The filesystem must support same-directory atomic moves and access controls that
+protect the database and master key. CANIS forces staged file contents before replacement. It
+does not force directory metadata, and the two moves are not one atomic transaction. A successful
+CI run checks normal filesystem behavior; it cannot prove what survives a sudden power loss.
+
+Before accepting a new filesystem or deployment layout, run the
+[database crash durability drill](../server/src/test/java/io/canis/store/CRASH-DURABILITY.md)
+on a disposable VM with the same mount and storage configuration. Test interruption after the
+old database moves to recovery, after the new database is installed, and after a successful
+write returns. Preserve a disk image before inspecting candidates. For each stage, record the
+OS, filesystem, mount or volume options, storage configuration, surviving paths, whether the
+original encrypted envelope still decrypts, and whether the acknowledged new key survives.
+Normal startup and `--init-db` must refuse an unresolved recovery file. Restore a verified
+database with its matching master key using the procedure above before returning to service.
+
+Treat a layout as unvalidated until all three sudden-loss stages pass on that layout. Keep
+protected backups of both the database and matching key even after validation. A VM hard-off
+models sudden guest loss; deployments requiring physical host or storage power-loss guarantees
+must validate those separately.
+
+### Validation record
+
+The [2026-11-30 Linux and Windows CI run](https://github.com/metiago/canis-kms/actions/runs/46513539411)
+passed the POSIX symlink and unwritable-directory failure cases, including sanitized failure
+logs. Those one-time POSIX cases were removed after validation. CI now rehearses process crashes
+at each replacement stage on both runners.
+
+On 2026-11-30, the crash drill's process-halt mode ran on a local Windows NTFS volume. The
+`old-moved` check found a valid recovery file and no active database; the `new-installed` check
+found both candidates valid and startup refused the unresolved recovery file; the `returned`
+check found the acknowledged new key in the active database with no recovery file. Each check
+also verified that the original encrypted envelope remained decryptable. This is process-crash
+evidence only. Sudden VM or storage power-loss behavior and deployment-specific mount layouts
+have not yet been validated.
+
 ## Master-key problems
 
 | Symptom | Operator action |
