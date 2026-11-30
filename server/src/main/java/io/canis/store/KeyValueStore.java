@@ -178,7 +178,7 @@ public final class KeyValueStore {
             temporary = Files.createTempFile(filePath.getParent(), ".canis-db-", ".tmp");
             try (FileChannel output =
                     FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(encryptedData);
+                ByteBuffer bytes = ByteBuffer.wrap(encryptedData);
                 while (bytes.hasRemaining()) {
                     output.write(bytes);
                 }
