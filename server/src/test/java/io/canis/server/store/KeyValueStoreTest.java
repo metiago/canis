@@ -70,6 +70,41 @@ class KeyValueStoreTest {
     }
 
     @Test
+    void initializationFailureDoesNotExposeDatabasePathOrCause() throws Exception {
+        String marker = "PRIVATE_MATERIAL_SENTINEL";
+        Path database = tempDir.resolve(marker + "-existing.db");
+        Path secret = tempDir.resolve("master.key");
+        MasterKeyTestSupport.provision(secret);
+        Files.write(database, new byte[] {1});
+
+        Logger logger = (Logger) LoggerFactory.getLogger(KeyValueStore.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        IllegalStateException failure;
+        try {
+            failure = assertThrows(
+                    IllegalStateException.class,
+                    () -> KeyValueStore.initialize(database.toString(), secret.toString()));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        assertNull(failure.getCause(), "Initialization failure must not expose the filesystem exception");
+        assertFalse(failure.toString().contains(marker), "Initialization failure must not expose the database path");
+        assertTrue(appender.list.stream().allMatch(event -> event.getThrowableProxy() == null));
+        assertFalse(appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .anyMatch(message -> message.contains(marker)));
+
+        IllegalStateException invalidPath = assertThrows(
+                IllegalStateException.class, () -> KeyValueStore.initialize(marker + "\0", secret.toString()));
+        assertNull(invalidPath.getCause(), "Invalid path failure must not expose the original input");
+        assertFalse(invalidPath.toString().contains(marker));
+    }
+
+    @Test
     void runningStoreRejectsDatabaseLossAndTamperingWithoutRecreation() throws Exception {
         Path database = tempDir.resolve("runtime.db");
         Path secret = tempDir.resolve("runtime.key");
