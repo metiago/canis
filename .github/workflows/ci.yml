@@ -41,6 +41,10 @@ jobs:
       - name: Build and run tests
         run: mvn --batch-mode --no-transfer-progress clean verify
 
+      - name: Require Issue 2 POSIX database cases to execute
+        if: runner.os == 'Linux'
+        run: java tools/ci/VerifyIssue2PosixCoverage.java server/target/surefire-reports/TEST-io.canis.store.DatabaseReplacementTest.xml
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4

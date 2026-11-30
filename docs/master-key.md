@@ -52,6 +52,6 @@ This creates `db.dat` and will not overwrite existing files. Keep the working di
 
 ## Database writes, limits, and monitoring
 
-* **Atomic updates:** Every write stages new data, moves the verified `db.dat` to `db.dat.canis-recovery`, and moves the staged file to `db.dat`. If a crash leaves a `.canis-recovery` file behind, startup will block until you inspect the files and manually restore the verified database.
+* **Database replacement:** Every write stages new data, moves the verified `db.dat` to `db.dat.canis-recovery`, and moves the staged file to `db.dat`. These are two separate atomic moves, and directory metadata is not forced. If a crash leaves a `.canis-recovery` file behind, startup will block until you inspect the files and manually restore the verified database. Validate crash durability on each deployment layout using the [operational recovery runbook](operational-recovery.md#filesystem-requirements-and-crash-validation).
 * **Size limit:** The encrypted database is capped at **256 MiB**. Every write operation hashes the entire database to detect tampering, which increases latency on larger files.
 * **Runtime monitoring:** CANIS checks the database on every connection or write, and fails closed if it is altered or missing. However, key file changes after startup are not detected until the next restart or explicit configuration check. Monitor the key file, database directory, backups, and service health externally.
