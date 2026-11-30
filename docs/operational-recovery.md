@@ -68,6 +68,11 @@ must validate those separately.
 
 ### Validation record
 
+The [2026-11-30 Linux and Windows CI run](https://github.com/metiago/canis-kms/actions/runs/46513539411)
+passed the POSIX symlink and unwritable-directory failure cases, including sanitized failure
+logs. Those one-time POSIX cases were removed after validation. CI now rehearses process crashes
+at each replacement stage on both runners.
+
 On 2026-11-30, the crash drill's process-halt mode ran on a local Windows NTFS volume. The
 `old-moved` check found a valid recovery file and no active database; the `new-installed` check
 found both candidates valid and startup refused the unresolved recovery file; the `returned`

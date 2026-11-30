@@ -19,7 +19,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
 
-/** Manual VM power-loss drill. See CRASH-DURABILITY.md in this package. */
+/** CI process-crash rehearsal and optional VM power-loss drill. See CRASH-DURABILITY.md. */
 class CrashDurabilityDrill {
     private static final byte[] KNOWN = "CANIS crash durability fixture".getBytes(StandardCharsets.UTF_8);
 
@@ -83,10 +83,19 @@ class CrashDurabilityDrill {
         }
         Candidate active = inspect(root, database, key, envelope);
         Candidate old = inspect(root, recovery, key, envelope);
-        assertTrue(active.valid() || old.valid(), "Neither database path can decrypt the original envelope");
-        if (stage == Stage.RETURNED) {
-            assertFalse(recoveryExists, "Acknowledged write left unresolved recovery state");
-            assertTrue(active.valid() && active.hasNext(), "Acknowledged write did not survive the crash");
+        switch (stage) {
+            case OLD_MOVED -> {
+                assertFalse(Files.exists(database, LinkOption.NOFOLLOW_LINKS));
+                assertTrue(recoveryExists && old.valid(), "Previous database did not survive the first move");
+            }
+            case NEW_INSTALLED -> {
+                assertTrue(recoveryExists && old.valid(), "Recovery database did not survive the second move");
+                assertTrue(active.valid() && active.hasNext(), "New database was not installed");
+            }
+            case RETURNED -> {
+                assertFalse(recoveryExists, "Acknowledged write left unresolved recovery state");
+                assertTrue(active.valid() && active.hasNext(), "Acknowledged write did not survive the crash");
+            }
         }
         System.out.println(
                 "CANIS_CRASH_VERIFIED stage=" + stage.label + " active=" + active.valid() + " recovery=" + old.valid());

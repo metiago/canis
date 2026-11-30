@@ -1,8 +1,12 @@
 # Database crash durability drill
 
-`CrashDurabilityDrill` is a manual test for a disposable VM. It pauses the real
-`KeyValueStore` write after each atomic move, or after the write returns. Run it on every
-filesystem and deployment layout that CANIS will support. Keep the Maven checkout on a
+CI runs `tools/ci/RunIssue2CrashDrill.ps1` on Linux and Windows. It halts the test JVM after
+each atomic move and after the write returns, then starts a new JVM to verify the database and
+recovery state. This checks the real replacement path after a process crash. It does not test
+host power loss or establish directory-metadata durability.
+
+For a deployment that requires sudden-loss durability, run the same drill in pause mode on a
+disposable VM with its actual filesystem and mount layout. Keep the Maven checkout on a
 different filesystem from the database volume so build output does not flush the volume
 under test.
 
