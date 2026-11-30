@@ -45,8 +45,9 @@ jobs:
       - name: Verify tagged source
         run: mvn --batch-mode --no-transfer-progress clean verify
 
-      - name: Require Issue 2 POSIX database cases to execute
-        run: java tools/ci/VerifyIssue2PosixCoverage.java server/target/surefire-reports/TEST-io.canis.store.DatabaseReplacementTest.xml
+      - name: Rehearse database process crashes and recovery
+        shell: pwsh
+        run: ./tools/ci/RunIssue2CrashDrill.ps1
 
       - name: Generate tracked source archive
         shell: bash
