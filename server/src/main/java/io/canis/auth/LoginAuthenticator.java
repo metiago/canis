@@ -1,0 +1,106 @@
+package io.canis.auth;
+
+import static io.canis.handlers.Command.LOGIN;
+
+import io.canis.audit.AuditLogger;
+import io.canis.models.LoginCredentials;
+import io.canis.net.BoundedLineReader;
+import io.canis.net.BoundedLineReader.LineTooLongException;
+import java.io.BufferedReader;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.SocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public final class LoginAuthenticator {
+
+    private static final Logger logger = LoggerFactory.getLogger(LoginAuthenticator.class);
+
+    private final String configuredUsername;
+    private final String configuredPassword;
+
+    public LoginAuthenticator(String username, String password) {
+        this.configuredUsername = username;
+        this.configuredPassword = password;
+    }
+
+    public Optional<String> authenticate(SocketAddress remoteAddress, BufferedReader in, DataOutputStream out)
+            throws IOException {
+        String input;
+        try {
+            input = BoundedLineReader.readLine(in);
+        } catch (LineTooLongException e) {
+            logger.warn("Authentication request exceeded maximum size: {}", remoteAddress);
+            AuditLogger.authenticationFailed("unknown", remoteAddress, "request_too_large");
+            sendResponse(out, "Request too large");
+            return Optional.empty();
+        }
+
+        if (input == null || !isLoginCommand(input)) {
+            logger.info("Authentication failed: missing or invalid login command");
+            AuditLogger.authenticationFailed("unknown", remoteAddress, "missing_login");
+            sendResponse(out, "Authentication failed");
+            return Optional.empty();
+        }
+
+        Optional<LoginCredentials> credentials = parseLoginCredentials(input);
+        if (credentials.isEmpty()) {
+            logger.info("Invalid input format when authenticating: {}", remoteAddress);
+            AuditLogger.authenticationFailed("unknown", remoteAddress, "invalid_login_format");
+            sendResponse(out, "Invalid input format");
+            return Optional.empty();
+        }
+
+        String username = credentials.get().username();
+        String password = credentials.get().password();
+
+        if (isCredentialValid(username, password)) {
+            logger.info("Authentication successful for username: {}", username);
+            AuditLogger.authenticationSucceeded(username, remoteAddress);
+            sendResponse(out, "Authentication successful");
+            return Optional.of(username);
+        }
+
+        logger.info("Authentication failed: invalid credentials");
+        AuditLogger.authenticationFailed("unknown", remoteAddress, "invalid_credentials");
+        sendResponse(out, "Authentication failed");
+        return Optional.empty();
+    }
+
+    private void sendResponse(DataOutputStream out, String response) throws IOException {
+        var resp = response.getBytes(StandardCharsets.UTF_8);
+        out.writeInt(resp.length);
+        out.write(resp);
+    }
+
+    private boolean isCredentialValid(String username, String password) {
+        return configuredUsername.equals(username) && configuredPassword.equals(password);
+    }
+
+    static Optional<LoginCredentials> parseLoginCredentials(String input) {
+        if (!isLoginCommand(input)) {
+            return Optional.empty();
+        }
+
+        String args = input.substring(LOGIN.length()).trim();
+        int separator = args.indexOf(':');
+        if (separator < 0) {
+            return Optional.empty();
+        }
+
+        String username = args.substring(0, separator).trim();
+        String password = args.substring(separator + 1).trim();
+        if (username.isEmpty() || password.isEmpty()) {
+            return Optional.empty();
+        }
+
+        return Optional.of(new LoginCredentials(username, password));
+    }
+
+    private static boolean isLoginCommand(String input) {
+        return input != null && (input.equals(LOGIN) || input.startsWith(LOGIN + " "));
+    }
+}

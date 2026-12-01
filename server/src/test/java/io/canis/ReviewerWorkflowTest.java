@@ -18,7 +18,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.HexFormat;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -38,10 +37,10 @@ class ReviewerWorkflowTest {
             port = waitForPort(exchange.server());
             var files = prepareFiles();
 
-            try (var recipient = client(exchange.tls(), port, "recipient", exchange.recipientPassword())) {
+            try (var recipient = client(exchange.tls(), port, exchange.password())) {
                 assertEquals("OK", recipient.set("recipient"), "Recipient key should be created");
             }
-            try (var sender = client(exchange.tls(), port, "sender", exchange.senderPassword())) {
+            try (var sender = client(exchange.tls(), port, exchange.password())) {
                 sender.encryptFile(
                         "recipient",
                         files.input().toFile(),
@@ -53,7 +52,7 @@ class ReviewerWorkflowTest {
                     Arrays.equals(files.plaintext(), Files.readAllBytes(files.encryptedFile())),
                     "Encrypted file should differ from the plaintext file");
 
-            try (var recipient = client(exchange.tls(), port, "recipient", exchange.recipientPassword())) {
+            try (var recipient = client(exchange.tls(), port, exchange.password())) {
                 recipient.decryptFile(
                         "recipient",
                         files.encryptedFile().toFile(),
@@ -69,7 +68,7 @@ class ReviewerWorkflowTest {
         assertFalse(exchange.listener().isAlive(), "CANIS server listener should stop");
         assertThrows(
                 IOException.class,
-                () -> client(exchange.tls(), port, "recipient", exchange.recipientPassword()),
+                () -> client(exchange.tls(), port, exchange.password()),
                 "Recipient should not reach key recovery after the CANIS server stops");
     }
 
@@ -80,21 +79,15 @@ class ReviewerWorkflowTest {
         MasterKeyTestSupport.provision(masterKey);
         KeyValueStore.initialize(database.toString(), masterKey.toString());
 
-        var senderPassword = randomPassword();
-        var recipientPassword = randomPassword();
+        var password = randomPassword();
         var environment = new Environment(
-                recipientPassword,
-                "recipient",
-                0,
-                Map.of("sender", senderPassword, "recipient", recipientPassword),
-                masterKey,
-                tls.environment().tls());
+                password, "admin", 0, masterKey, tls.environment().tls());
         var server = new Server(environment, new KeyValueStore(database.toString(), masterKey.toString()));
         var listener = Thread.ofPlatform()
                 .name("canis-file-exchange-server")
                 .daemon(true)
                 .start(server::start);
-        return new ExchangeServer(tls, server, listener, senderPassword, recipientPassword);
+        return new ExchangeServer(tls, server, listener, password);
     }
 
     private ExchangeFiles prepareFiles() throws IOException {
@@ -110,9 +103,9 @@ class ReviewerWorkflowTest {
                 plaintext);
     }
 
-    private JpawClient client(TlsTestSupport tls, int port, String identity, String password) throws IOException {
-        return new JpawClient(new io.canis.jpaw.pojo.Environment(
-                "localhost", port, identity, password, tls.clientTlsConfiguration()));
+    private JpawClient client(TlsTestSupport tls, int port, String password) throws IOException {
+        return new JpawClient(
+                new io.canis.jpaw.pojo.Environment("localhost", port, "admin", password, tls.clientTlsConfiguration()));
     }
 
     private int waitForPort(Server server) throws InterruptedException {
@@ -133,8 +126,7 @@ class ReviewerWorkflowTest {
 
     private record ExchangeFiles(Path input, Path encryptedFile, Path output, byte[] plaintext) {}
 
-    private record ExchangeServer(
-            TlsTestSupport tls, Server server, Thread listener, String senderPassword, String recipientPassword) {
+    private record ExchangeServer(TlsTestSupport tls, Server server, Thread listener, String password) {
         void stop() throws InterruptedException {
             server.stop();
             listener.join(Duration.ofSeconds(5));

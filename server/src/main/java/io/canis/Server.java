@@ -1,16 +1,12 @@
 package io.canis;
 
 import static io.canis.config.EnvironmentLoader.loadEnvironment;
-import static io.canis.handlers.Command.LOGIN;
 
-import io.canis.audit.AuditLogger;
+import io.canis.auth.LoginAuthenticator;
 import io.canis.config.Environment;
 import io.canis.config.TlsCipherPolicy;
 import io.canis.config.TlsContextFactory;
 import io.canis.handlers.ClientHandler;
-import io.canis.models.LoginCredentials;
-import io.canis.net.BoundedLineReader;
-import io.canis.net.BoundedLineReader.LineTooLongException;
 import io.canis.store.KeyValueStore;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
@@ -20,9 +16,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -43,7 +37,7 @@ public class Server {
     private final ExecutorService executorService;
 
     private final int port;
-    private final Map<String, String> serviceCredentials;
+    private final LoginAuthenticator loginAuthenticator;
     private final KeyValueStore store;
     private final Path secretKeyPath;
     private final SSLContext tlsContext;
@@ -65,7 +59,7 @@ public class Server {
         store.verifyConfiguration(env.secretKeyPath());
         this.secretKeyPath = env.secretKeyPath();
         this.port = env.port();
-        this.serviceCredentials = env.serviceCredentials();
+        this.loginAuthenticator = new LoginAuthenticator(env.username(), env.password());
         this.store = store;
         this.tlsContext = TlsContextFactory.create(env.tls());
         this.executorService = Executors.newVirtualThreadPerTaskExecutor();
@@ -145,7 +139,8 @@ public class Server {
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
 
-            Optional<String> serviceIdentity = authenticate(socket, in, out);
+            Optional<String> serviceIdentity =
+                    loginAuthenticator.authenticate(socket.getRemoteSocketAddress(), in, out);
             if (serviceIdentity.isPresent()) {
                 new ClientHandler(socket, in, out, store, serviceIdentity.get()).run();
             } else {
@@ -169,83 +164,6 @@ public class Server {
                 stop();
             }
         }
-    }
-
-    private Optional<String> authenticate(Socket socket, BufferedReader in, DataOutputStream out) throws IOException {
-
-        String input;
-        try {
-            input = BoundedLineReader.readLine(in);
-        } catch (LineTooLongException e) {
-            logger.warn("Authentication request exceeded maximum size: {}", socket.getRemoteSocketAddress());
-            AuditLogger.authenticationFailed("unknown", socket.getRemoteSocketAddress(), "request_too_large");
-            sendResponse(out, "Request too large");
-            return Optional.empty();
-        }
-
-        if (input == null || !isLoginCommand(input)) {
-            logger.info("Authentication failed: missing or invalid login command");
-            AuditLogger.authenticationFailed("unknown", socket.getRemoteSocketAddress(), "missing_login");
-            sendResponse(out, "Authentication failed");
-            return Optional.empty();
-        }
-
-        Optional<LoginCredentials> credentials = parseLoginCredentials(input);
-        if (credentials.isEmpty()) {
-            logger.info("Invalid input format when authenticating: {}", socket.getRemoteSocketAddress());
-            AuditLogger.authenticationFailed("unknown", socket.getRemoteSocketAddress(), "invalid_login_format");
-            sendResponse(out, "Invalid input format");
-            return Optional.empty();
-        }
-
-        String username = credentials.get().username();
-        String password = credentials.get().password();
-
-        if (isCredentialValid(username, password)) {
-            logger.info("Authentication successful for username: {}", username);
-            AuditLogger.authenticationSucceeded(username, socket.getRemoteSocketAddress());
-            sendResponse(out, "Authentication successful");
-            return Optional.of(username);
-        }
-
-        logger.info("Authentication failed: invalid credentials");
-        AuditLogger.authenticationFailed("unknown", socket.getRemoteSocketAddress(), "invalid_credentials");
-        sendResponse(out, "Authentication failed");
-        return Optional.empty();
-    }
-
-    private void sendResponse(DataOutputStream out, String response) throws IOException {
-        var resp = response.getBytes(StandardCharsets.UTF_8);
-        out.writeInt(resp.length);
-        out.write(resp);
-    }
-
-    private boolean isCredentialValid(String u, String p) {
-        return p.equals(this.serviceCredentials.get(u));
-    }
-
-    static Optional<LoginCredentials> parseLoginCredentials(String input) {
-        if (!isLoginCommand(input)) {
-            return Optional.empty();
-        }
-
-        String args = input.substring(LOGIN.length()).trim();
-        int separator = args.indexOf(':');
-        if (separator < 0) {
-            return Optional.empty();
-        }
-
-        String username = args.substring(0, separator).trim();
-        String password = args.substring(separator + 1).trim();
-        if (username.isEmpty() || password.isEmpty()) {
-            return Optional.empty();
-        }
-
-        return Optional.of(new LoginCredentials(username, password));
-    }
-
-    private static boolean isLoginCommand(String input) {
-        return input != null && (input.equals(LOGIN) || input.startsWith(LOGIN + " "));
     }
 
     private void closeQuietly(Socket socket) {
