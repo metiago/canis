@@ -10,12 +10,9 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.canis.config.Environment;
-import io.canis.models.LoginCredentials;
 import io.canis.store.KeyValueStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
@@ -23,45 +20,6 @@ import org.slf4j.LoggerFactory;
 public class ServerTest {
     @TempDir
     Path tempDir;
-
-    @Test
-    void testParseLoginCredentials() {
-        Optional<LoginCredentials> credentials = Server.parseLoginCredentials("|login serviceA:secret");
-
-        assertTrue(credentials.isPresent());
-        assertEquals("serviceA", credentials.get().username());
-        assertEquals("secret", credentials.get().password());
-    }
-
-    @Test
-    void testParseLoginCredentialsAllowsColonInPassword() {
-        Optional<LoginCredentials> credentials = Server.parseLoginCredentials("|login serviceA:secret:with:colons");
-
-        assertTrue(credentials.isPresent());
-        assertEquals("serviceA", credentials.get().username());
-        assertEquals("secret:with:colons", credentials.get().password());
-    }
-
-    @Test
-    void testParseLoginCredentialsRejectsMissingCredentials() {
-        assertFalse(Server.parseLoginCredentials(null).isPresent());
-        assertFalse(Server.parseLoginCredentials("|login").isPresent());
-        assertFalse(Server.parseLoginCredentials("|login ").isPresent());
-        assertFalse(Server.parseLoginCredentials("|login serviceA").isPresent());
-    }
-
-    @Test
-    void testParseLoginCredentialsRejectsEmptyUsernameOrPassword() {
-        assertFalse(Server.parseLoginCredentials("|login :secret").isPresent());
-        assertFalse(Server.parseLoginCredentials("|login serviceA:").isPresent());
-        assertFalse(Server.parseLoginCredentials("|login serviceA:   ").isPresent());
-    }
-
-    @Test
-    void testParseLoginCredentialsRejectsInvalidLoginCommand() {
-        assertFalse(Server.parseLoginCredentials("|health").isPresent());
-        assertFalse(Server.parseLoginCredentials("|loginserviceA:secret").isPresent());
-    }
 
     @Test
     void testStopClosesServerLoop() throws Exception {
@@ -142,8 +100,7 @@ public class ServerTest {
         KeyValueStore.initialize(database.toString(), key.toString());
         byte[] original = Files.readAllBytes(database);
         KeyValueStore loaded = new KeyValueStore(database.toString(), key.toString());
-        Environment mismatched = new Environment(
-                base.password(), base.username(), base.port(), base.serviceCredentials(), otherKey, base.tls());
+        Environment mismatched = new Environment(base.password(), base.username(), base.port(), otherKey, base.tls());
 
         assertThrows(IllegalStateException.class, () -> new Server(mismatched, loaded));
         assertThrows(IllegalStateException.class, () -> new Server(mismatched, database));
@@ -157,13 +114,8 @@ public class ServerTest {
     void startRevalidatesKeyBeforeBindingWithoutLeakingSecrets() throws Exception {
         TlsTestSupport tls = new TlsTestSupport(tempDir);
         Environment base = tls.environment();
-        Environment configured = new Environment(
-                "PASSWORD_SENTINEL",
-                base.username(),
-                base.port(),
-                Map.of(base.username(), "PASSWORD_SENTINEL"),
-                base.secretKeyPath(),
-                base.tls());
+        Environment configured =
+                new Environment("PASSWORD_SENTINEL", base.username(), base.port(), base.secretKeyPath(), base.tls());
         Path key = configured.secretKeyPath();
         Path database = tempDir.resolve("configured.db");
         Path otherKey = tempDir.resolve("other.key");

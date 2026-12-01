@@ -9,7 +9,6 @@ import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.util.Date;
 import java.util.HexFormat;
-import java.util.Map;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -72,7 +71,6 @@ public final class TlsTestSupport {
                 "123",
                 "admin",
                 0,
-                Map.of("admin", "123"),
                 directory.resolve("secret.key"),
                 new TlsConfiguration(serverIdentity, password, serverTrust, password));
     }
@@ -98,7 +96,6 @@ public final class TlsTestSupport {
                 original.password(),
                 original.username(),
                 original.port(),
-                original.serviceCredentials(),
                 original.secretKeyPath(),
                 new TlsConfiguration(serverIdentity, password, certificateAuthorityTrust, password));
     }

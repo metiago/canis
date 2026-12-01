@@ -2,7 +2,6 @@ package io.canis.config;
 
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.Map;
 
 public final class EnvironmentLoader {
@@ -18,14 +17,12 @@ public final class EnvironmentLoader {
         String password = require(environment, "CANIS_PASSWORD");
         Path secretKeyPath = parsePath(require(environment, "CANIS_SECRET_KEY"), "master key");
         int port = parsePort(require(environment, "CANIS_PORT"));
-        Map<String, String> serviceCredentials = loadServiceCredentials(environment, username, password);
-
         TlsConfiguration tls = new TlsConfiguration(
                 parsePath(require(environment, "CANIS_TLS_KEYSTORE"), "TLS store"),
                 require(environment, "CANIS_TLS_KEYSTORE_PASSWORD"),
                 parsePath(require(environment, "CANIS_TLS_TRUSTSTORE"), "TLS store"),
                 require(environment, "CANIS_TLS_TRUSTSTORE_PASSWORD"));
-        return new Environment(password, username, port, serviceCredentials, secretKeyPath, tls);
+        return new Environment(password, username, port, secretKeyPath, tls);
     }
 
     private static Path parsePath(String value, String label) {
@@ -54,40 +51,5 @@ public final class EnvironmentLoader {
         } catch (NumberFormatException e) {
             throw new IllegalStateException("Invalid port number: " + portEnv, e);
         }
-    }
-
-    private static Map<String, String> loadServiceCredentials(
-            Map<String, String> environment, String username, String password) {
-
-        Map<String, String> credentials = new HashMap<>();
-        credentials.put(username, password);
-
-        String serviceCredentials = environment.get("CANIS_SERVICE_CREDENTIALS");
-        if (serviceCredentials == null || serviceCredentials.isBlank()) {
-            return Map.copyOf(credentials);
-        }
-
-        String[] entries = serviceCredentials.split(",");
-        for (String entry : entries) {
-            String trimmed = entry.trim();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-
-            int separator = trimmed.indexOf(':');
-            if (separator < 0) {
-                throw new IllegalStateException("Invalid CANIS_SERVICE_CREDENTIALS entry");
-            }
-
-            String serviceName = trimmed.substring(0, separator).trim();
-            String servicePassword = trimmed.substring(separator + 1).trim();
-            if (serviceName.isEmpty() || servicePassword.isEmpty()) {
-                throw new IllegalStateException("Invalid CANIS_SERVICE_CREDENTIALS entry");
-            }
-
-            credentials.put(serviceName, servicePassword);
-        }
-
-        return Map.copyOf(credentials);
     }
 }
