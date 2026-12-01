@@ -1,4 +1,4 @@
-name: CANIS KMS GitHub Release
+name: CANIS GitHub Release
 
 on:
   workflow_dispatch:
@@ -50,8 +50,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/release
-          git archive --format=zip --prefix="canis-kms-${RELEASE_VERSION}/" --output="target/release/canis-kms-${RELEASE_VERSION}-src.zip" HEAD
-          unzip -t "target/release/canis-kms-${RELEASE_VERSION}-src.zip" > /dev/null
+          git archive --format=zip --prefix="canis-${RELEASE_VERSION}/" --output="target/release/canis-${RELEASE_VERSION}-src.zip" HEAD
+          unzip -t "target/release/canis-${RELEASE_VERSION}-src.zip" > /dev/null
 
       - name: Ensure local master branch exists
         run: git branch -f master HEAD
@@ -78,6 +78,6 @@ jobs:
           path: |
             target/jreleaser/release/CHANGELOG.md
             target/jreleaser/checksums/checksums*.txt
-            target/release/canis-kms-*-src.zip
+            target/release/canis-*-src.zip
           if-no-files-found: ignore
           retention-days: 7
