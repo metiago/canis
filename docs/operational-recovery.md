@@ -67,7 +67,7 @@ must validate those separately.
 
 ### Validation record
 
-The [2026-11-30 Linux and Windows CI run](https://github.com/metiago/canis-kms/actions/runs/46513539411)
+The [2026-11-30 Linux and Windows CI run](https://github.com/metiago/canis/actions/runs/46513539411)
 passed the POSIX symlink and unwritable-directory failure cases, including sanitized failure
 logs. Those one-time POSIX cases were removed after validation. The process-crash drill was also
 retired after its test-only replacement callbacks were removed; CI no longer rehearses crashes

@@ -14,8 +14,8 @@ A recipient can retrieve that file later and ask CANIS to recover its file key. 
 ## Quick Start
 
 ```sh
-git clone https://github.com/metiago/canis-kms.git
-cd canis-kms
+git clone https://github.com/metiago/canis.git
+cd canis
 mvn clean verify
 ```
 
@@ -35,7 +35,7 @@ Repository layout: `docs/` contains product and operations documentation;
 
 ## Release
 
-See [GitHub Releases](https://github.com/metiago/canis-kms/releases) for release candidates and source archives.
+See [GitHub Releases](https://github.com/metiago/canis/releases) for release candidates and source archives.
 
 ## Security
 

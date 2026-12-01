@@ -1,4 +1,4 @@
-# Contributing to CANIS-KMS
+# Contributing to CANIS
 
 CANIS is a security-sensitive project. Before proposing a change,
 read `docs/threat-model.md` and `docs/master-key.md`.
