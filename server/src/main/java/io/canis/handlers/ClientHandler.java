@@ -8,7 +8,6 @@ import static io.canis.protocol.ProtocolError.*;
 import io.canis.audit.AuditLogger;
 import io.canis.net.BoundedLineReader;
 import io.canis.net.BoundedLineReader.LineTooLongException;
-import io.canis.protocol.Converter;
 import io.canis.protocol.ServiceNameValidator;
 import io.canis.store.Entry;
 import io.canis.store.KeyValueStore;
@@ -90,7 +89,6 @@ public class ClientHandler implements Runnable {
             case Command.Version() -> getProtocolVersion(out, remoteAddress);
             case Command.Health() -> healthCheck(out, remoteAddress);
             case Command.Add(var serviceName) -> handleAdd(serviceName, out, remoteAddress);
-            case Command.GetPublic(var serviceName) -> handleGetPublic(serviceName, out, remoteAddress);
             case Command.Get(var serviceName) -> handleGet(serviceName, out, remoteAddress);
             case Command.Decrypt(var payload) -> decrypt(payload, out, remoteAddress);
             case Command.Delete(var serviceName) -> handleDelete(serviceName, out, remoteAddress);
@@ -120,10 +118,8 @@ public class ClientHandler implements Runnable {
         out.write(bytes);
     }
 
-    private void sendResponse(DataOutputStream out, String command) throws IOException {
-        var resp = String.format("%s%s", "|s>", command).getBytes(StandardCharsets.UTF_8);
-        out.writeInt(resp.length);
-        out.write(resp);
+    private void sendResponse(DataOutputStream out, String payload) throws IOException {
+        writeBytes(out, "|s>" + payload);
     }
 
     private boolean validateServiceName(String serviceName, DataOutputStream out) throws IOException {
@@ -163,41 +159,20 @@ public class ClientHandler implements Runnable {
     }
 
     private void handleGet(String serviceName, DataOutputStream out, SocketAddress remoteAddress) throws IOException {
-        logger.info("Getting key for IP {}", remoteAddress);
-
-        if (!validateServiceName(serviceName, out)) {
-            return;
-        }
-
-        Entry entry = store.get(serviceName);
-        if (entry == null) {
-            sendResponse(out, KEY_NOT_FOUND.wireMessage());
-            return;
-        }
-
-        AuditLogger.keyAccessed(serviceIdentity, serviceName, remoteAddress);
-        writeBytes(out, Converter.toMap(entry));
-    }
-
-    private void handleGetPublic(String serviceName, DataOutputStream out, SocketAddress remoteAddress)
-            throws IOException {
         logger.info("Getting public key for IP {}", remoteAddress);
 
         if (!validateServiceName(serviceName, out)) {
             return;
         }
 
-        AuditLogger.keyAccessed(serviceIdentity, serviceName, remoteAddress);
-        sendResponse(out, getPublicKey(serviceName));
-    }
-
-    private String getPublicKey(String key) {
-        logger.info("Getting public key by key: {}", key);
-        Entry entry = store.get(key);
+        Entry entry = store.get(serviceName);
         if (entry == null || entry.publicKey() == null) {
-            return KEY_NOT_FOUND.wireMessage();
+            sendResponse(out, KEY_NOT_FOUND.wireMessage());
+            return;
         }
-        return entry.publicKey();
+
+        AuditLogger.keyAccessed(serviceIdentity, serviceName, remoteAddress);
+        sendResponse(out, entry.publicKey());
     }
 
     private void delete(String key) {

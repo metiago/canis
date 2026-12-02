@@ -7,7 +7,6 @@ public sealed interface Command {
     String VERSION = "|version";
     String HEALTH = "|health";
     String ADD = "|set ";
-    String GET_PUBLIC = "|get-public ";
     String GET = "|get";
     String DELETE = "|del ";
     String DECRYPT = "|decrypt ";
@@ -19,8 +18,6 @@ public sealed interface Command {
     record Health() implements Command {}
 
     record Add(String serviceName) implements Command {}
-
-    record GetPublic(String serviceName) implements Command {}
 
     record Get(String serviceName) implements Command {}
 
@@ -35,8 +32,8 @@ public sealed interface Command {
             case VERSION -> new Version();
             case HEALTH -> new Health();
             case String s when s.startsWith(ADD) -> new Add(extractArg(s, ADD));
-            case String s when s.startsWith(GET_PUBLIC) -> new GetPublic(extractArg(s, GET_PUBLIC));
-            case String s when s.startsWith(GET) -> new Get(extractArg(s, GET));
+            case GET -> new Get("");
+            case String s when s.startsWith(GET + " ") || s.startsWith(GET + "\t") -> new Get(extractArg(s, GET));
             case String s when s.startsWith(DECRYPT) -> new Decrypt(extractArg(s, DECRYPT));
             case String s when s.startsWith(DELETE) -> new Delete(extractArg(s, DELETE));
             case null, default -> new Unknown();

@@ -37,6 +37,8 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
 public class ClientHandlerTest {
@@ -128,40 +130,43 @@ public class ClientHandlerTest {
                 .map(ILoggingEvent::getFormattedMessage)
                 .anyMatch(event -> event.contains(privateKey)));
         assertFalse(message.contains(privateKey));
-        assertFalse(runCommand("|get serviceA", store).contains(privateKey));
-        assertFalse(runCommand("|get-public serviceA", store).contains(privateKey));
+        String publicKeyResponse = runCommand("|get serviceA", store);
+        assertEquals("|s>" + store.get("serviceA").publicKey(), publicKeyResponse);
+        assertFalse(publicKeyResponse.contains(privateKey));
     }
 
-    @Test
-    void removedListCommandIsUnknown() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"|list", "|get-public", "|get-public serviceA", "|getserviceA"})
+    void unsupportedCommandsDoNotLookUpKeys(String command) throws Exception {
         KeyValueStore store = mock(KeyValueStore.class);
-        assertEquals("Unknown command", runCommand("|list", store));
+        assertEquals("Unknown command", runCommand(command, store));
         verify(store).ensureHealthy();
         verifyNoMoreInteractions(store);
     }
 
     @Test
-    void testGetPublicCommandReturnsOnlyPublicKey() throws Exception {
+    void testGetReturnsOnlyPublicKeyAndAuditsAccess() throws Exception {
         KeyValueStore store = mock(KeyValueStore.class);
-        when(store.get("serviceA")).thenReturn(new Entry("serviceA", "public-key-a"));
-
-        Socket socket = mock(Socket.class);
-        when(socket.getRemoteSocketAddress()).thenReturn(new InetSocketAddress("127.0.0.1", 3307));
-
-        ByteArrayOutputStream response = new ByteArrayOutputStream();
-        ClientHandler handler = new ClientHandler(
-                socket,
-                new BufferedReader(new StringReader("|get-public serviceA")),
-                new DataOutputStream(response),
-                store);
-
-        handler.run();
-
-        String message = readResponse(response.toByteArray());
-
-        assertTrue(message.startsWith("|s>"));
-        assertTrue(message.contains("public-key-a"));
-        assertFalse(message.contains("private-key-a"));
+        String publicKey = Base64.getEncoder()
+                .encodeToString(KeyPairGenerator.getInstance("RSA")
+                        .generateKeyPair()
+                        .getPublic()
+                        .getEncoded());
+        when(store.get("serviceA")).thenReturn(new Entry("serviceA", publicKey));
+        Logger auditLogger = (Logger) LoggerFactory.getLogger("io.canis.audit");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        auditLogger.addAppender(appender);
+        try {
+            assertEquals("|s>" + publicKey, runCommand("|get serviceA", store));
+            verify(store).get("serviceA");
+            assertTrue(appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("event=key_accessed") && message.contains("key=serviceA")));
+        } finally {
+            auditLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test
@@ -173,15 +178,11 @@ public class ClientHandlerTest {
     }
 
     @Test
-    void testGetExistingKeyReturnsMetadataWithoutPrivateKey() throws Exception {
+    void testGetEntryWithoutPublicKeyReturnsKeyNotFound() throws Exception {
         KeyValueStore store = mock(KeyValueStore.class);
-        when(store.get("serviceA")).thenReturn(new Entry("serviceA", "public-key-a"));
+        when(store.get("serviceA")).thenReturn(new Entry("serviceA", null));
 
-        String response = runCommand("|get serviceA", store);
-
-        assertTrue(response.contains("|ms>name:serviceA"));
-        assertTrue(response.contains("|ms>publicKey:public-key-a"));
-        assertFalse(response.contains("private-key-a"));
+        assertEquals(stringResponse(ProtocolError.KEY_NOT_FOUND), runCommand("|get serviceA", store));
     }
 
     @Test
@@ -235,7 +236,13 @@ public class ClientHandlerTest {
     @Test
     void testInvalidServiceNamesAreRejectedBeforeStoreAccess() throws Exception {
         String[] invalidServiceNameCommands = {
-            "|set service A", "|get service|A", "|get-public service:A", "|decrypt service|A YWJj", "|del service:A"
+            "|set service A",
+            "|get",
+            "|get ",
+            "|get service|A",
+            "|get service:A",
+            "|decrypt service|A YWJj",
+            "|del service:A"
         };
 
         for (String command : invalidServiceNameCommands) {

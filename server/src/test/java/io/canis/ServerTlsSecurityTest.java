@@ -128,6 +128,7 @@ class ServerTlsSecurityTest {
     void rejectsInvalidCredentialsAndCommandsBeforeLogin() throws Exception {
         assertEquals("Authentication failed", login("|login admin:wrong"));
         assertEquals("Authentication failed", login("|health"));
+        assertEquals("Authentication failed", login("|get serviceA"));
     }
 
     @Test

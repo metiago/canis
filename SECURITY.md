@@ -25,3 +25,7 @@ Privileged-host compromise, HSM-level guarantees, multi-tenant isolation, and pu
 cloud KMS threat models are outside the intended security boundary. The supported
 behavior and known limits are in the [threat model](docs/threat-model.md),
 [master-key guide](docs/master-key.md), and [operational recovery guide](docs/operational-recovery.md).
+
+Public key retrieval through `|get` requires mutual TLS 1.3 and a successful CANIS
+login. The response contains the registered public key, and the private key stays
+on the server. See the [protocol reference](docs/canisp-protocol.md).

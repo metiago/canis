@@ -49,7 +49,7 @@ CANIS uses a **shared trust domain**. Valid TLS certificates and credentials gra
 ## Client Commands
 
 - `|set serviceName`: Creates a 2048-bit RSA key pair if the name is unused (fails if it already exists).
-- `|get-public serviceName`: Returns the public key for encrypting file keys.
+- `|get serviceName` retrieves the Base64-encoded RSA public key for the exact service name. This is the sole public-key lookup command and requires an authenticated session.
 - `|decrypt serviceName payload`: Decrypts a payload (e.g., a file key) using the server-side private key. Never exposes the private key.
 - `|del serviceName`: Deletes the active key.
 

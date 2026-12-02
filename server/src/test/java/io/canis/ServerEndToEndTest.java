@@ -2,10 +2,12 @@ package io.canis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.canis.config.Environment;
+import io.canis.crypto.Cryptographer;
 import io.canis.jpaw.client.JpawClient;
 import io.canis.store.KeyValueStore;
 import java.io.DataInputStream;
@@ -14,6 +16,7 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.PublicKey;
 import javax.net.ssl.SSLSocket;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,18 +56,20 @@ class ServerEndToEndTest {
         Path databasePath = tempDir.resolve("db.dat");
         Path secretKeyPath = tempDir.resolve("secret.key");
 
+        String expectedResponse;
         Server firstServer = startServer(databasePath, secretKeyPath);
         try {
             int port = waitForPort(firstServer);
 
             assertEquals("|s>CANISP/1", sendAuthenticatedCommand(port, "|version"));
-            assertTrue(sendAuthenticatedCommand(port, "|set serviceA").contains("OK"));
+            assertEquals("|s>OK", sendAuthenticatedCommand(port, "|set serviceA"));
+            var persistedStore = new KeyValueStore(databasePath.toString(), secretKeyPath.toString());
+            expectedResponse = "|s>" + persistedStore.get("serviceA").publicKey();
+            assertEquals(expectedResponse, sendAuthenticatedCommand(port, "|get serviceA"));
+            assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get servicea"));
+            assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get service"));
 
-            String getResponse = sendAuthenticatedCommand(port, "|get serviceA");
-            assertTrue(getResponse.contains("|ms>name:serviceA"));
-            assertTrue(getResponse.contains("|ms>publicKey:"));
-            assertFalse(getResponse.contains("privateKey"));
-
+            assertEquals("Unknown command", sendAuthenticatedCommand(port, "|get-public serviceA"));
             assertEquals("Unknown command", sendAuthenticatedCommand(port, "|list"));
         } finally {
             firstServer.stop();
@@ -74,9 +79,7 @@ class ServerEndToEndTest {
         try {
             int port = waitForPort(restartedServer);
 
-            String persistedResponse = sendAuthenticatedCommand(port, "|get serviceA");
-            assertTrue(persistedResponse.contains("|ms>name:serviceA"));
-            assertTrue(persistedResponse.contains("|ms>publicKey:"));
+            assertEquals(expectedResponse, sendAuthenticatedCommand(port, "|get serviceA"));
 
             assertTrue(sendAuthenticatedCommand(port, "|del serviceA").contains("OK"));
             assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get serviceA"));
@@ -125,15 +128,16 @@ class ServerEndToEndTest {
         String original = "RSA lifecycle across CANIS restarts\n".repeat(20);
         Files.writeString(input, original, StandardCharsets.UTF_8);
 
-        String originalPublicKey;
+        PublicKey originalPublicKey;
         Server firstServer = startServer(databasePath, secretKeyPath);
         try {
             var environment = new io.canis.jpaw.pojo.Environment(
                     "localhost", waitForPort(firstServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
                 assertEquals("OK", client.set("serviceA"));
-                originalPublicKey = client.getPublicKey("serviceA");
-                client.encryptFile("serviceA", input.toFile(), encrypted.toFile());
+                originalPublicKey = client.get("serviceA");
+                assertEquals("RSA", originalPublicKey.getAlgorithm());
+                Cryptographer.encryptFile(input.toFile(), encrypted.toFile(), originalPublicKey);
             }
         } finally {
             firstServer.stop();
@@ -144,7 +148,7 @@ class ServerEndToEndTest {
             var environment = new io.canis.jpaw.pojo.Environment(
                     "localhost", waitForPort(secondServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
-                assertEquals(originalPublicKey, client.getPublicKey("serviceA"));
+                assertEquals(originalPublicKey, client.get("serviceA"));
                 client.decryptFile("serviceA", encrypted.toFile(), decrypted.toFile());
                 assertEquals(original, Files.readString(decrypted, StandardCharsets.UTF_8));
                 assertTrue(client.delete("serviceA"));
@@ -162,7 +166,7 @@ class ServerEndToEndTest {
             var environment = new io.canis.jpaw.pojo.Environment(
                     "localhost", waitForPort(thirdServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
-                assertThrows(IOException.class, () -> client.getPublicKey("serviceA"));
+                assertNull(client.get("serviceA"));
                 assertThrows(
                         IOException.class,
                         () -> client.decryptFile("serviceA", encrypted.toFile(), afterDelete.toFile()));
@@ -208,7 +212,7 @@ class ServerEndToEndTest {
                 DataInputStream in = new DataInputStream(socket.getInputStream())) {
 
             out.println("|login admin:123");
-            readResponse(in);
+            assertEquals("Authentication successful", readResponse(in));
             out.println(command);
             return readResponse(in);
         }
