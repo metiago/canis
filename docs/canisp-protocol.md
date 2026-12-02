@@ -74,6 +74,6 @@ All commands require an authenticated session. Payloads shown below follow the 4
 ---
 
 ## Compatibility & Auditing
-* **Versioning:** Changes to command names, arguments, response types, or envelope formats require a new protocol version and `JpawClient` update. CANISP is an internal contract, not a public API.
+* **Versioning:** Incompatible changes to command names, arguments, or response types require a new CANISP version and client support. Incompatible encrypted-file layouts require a new envelope identifier. See the [versioning policy](versioning.md) for how client and server releases record compatibility.
 * **Audit Logs (`io.canis.audit`):** Logs key-value events for authentication, key operations, decryption outcomes, and rejected commands. Logs include authenticated identity (or a generic identity on failed login), validated key names, remote addresses, and failure reasons.
 * **Log Exclusions & Limits:** Passwords, raw login lines, private keys, and payloads are never logged. Logs lack a formal schema, event IDs, or tamper-evident integrity checks.

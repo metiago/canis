@@ -16,9 +16,20 @@
     <properties>
         <maven.compiler.source>25</maven.compiler.source>
         <maven.compiler.target>25</maven.compiler.target>
+        <canis.client.version>2.0.0-SNAPSHOT</canis.client.version>
         <junit.jupiter.version>5.7.0</junit.jupiter.version>
         <mockito.version>5.20.0</mockito.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>io.canis</groupId>
+                <artifactId>client</artifactId>
+                <version>${canis.client.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
