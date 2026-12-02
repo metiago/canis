@@ -40,7 +40,6 @@ Send `|login username:password` immediately after the TLS handshake.
   * `|s>` — String (e.g., `|s>value`)
   * `|i>` — Integer (e.g., `|i>100`)
   * `|ms>` — Map entry (e.g., `|ms>name:serviceA|ms>publicKey:base64`)
-  * `|a>` — Array element (e.g., `|a>|ms>name:serviceA|ms>publicKey:base64|a>|ms>name:serviceB|ms>publicKey:base64`)
 
 ---
 
@@ -54,12 +53,12 @@ All commands require an authenticated session. Payloads shown below follow the 4
 | `|set <serviceName>` | Generates and stores an RSA key pair. | `|s>OK` |
 | `|get <serviceName>` | Returns entry name and public key. | `|ms>name:<name>|ms>publicKey:<base64>` |
 | `|get-public <serviceName>` | Returns only the public key. | `|s><base64>` |
-| `|list` | Lists all stored service entries. | `|a>|ms>name:...|ms>publicKey:...` |
 | `|decrypt <serviceName> <b64Payload>` | Decrypts payload with server private key. | `|s><base64DecryptedPayload>` |
 | `|del <serviceName>` | Deletes the active key. | `|s>OK` |
 
 ### Error Responses & Behavior
 * **Private keys:** Never returned by the server.
+* The server returns `Unknown command` for unsupported commands.
 * **Missing key (`|get`, `|decrypt`):** Returns `|s>ERROR: Key not found` (`JpawClient.get` maps this to `null`).
 * **Duplicate service (`|set`):** Returns `|s>ERROR: Service already exists` and keeps the original key.
 * **Decryption errors (`|decrypt`):** Returns `|s>ERROR: Invalid input format` or `|s>ERROR: Decryption failed`.
@@ -74,6 +73,7 @@ All commands require an authenticated session. Payloads shown below follow the 4
 ---
 
 ## Compatibility & Auditing
-* **Versioning:** Incompatible changes to command names, arguments, or response types require a new CANISP version and client support. Incompatible encrypted-file layouts require a new envelope identifier. See the [versioning policy](versioning.md) for how client and server releases record compatibility.
+* Breaking wire changes are permitted under `CANISP/1` during pre-production development. Use client and server revisions that have been tested together.
+* The first production-ready release establishes the protocol compatibility baseline. From that release onward, backward compatibility is guaranteed within a protocol version, and incompatible changes require a new CANISP version. Encrypted file and database format identifiers are versioned independently. See the [versioning policy](versioning.md).
 * **Audit Logs (`io.canis.audit`):** Logs key-value events for authentication, key operations, decryption outcomes, and rejected commands. Logs include authenticated identity (or a generic identity on failed login), validated key names, remote addresses, and failure reasons.
 * **Log Exclusions & Limits:** Passwords, raw login lines, private keys, and payloads are never logged. Logs lack a formal schema, event IDs, or tamper-evident integrity checks.

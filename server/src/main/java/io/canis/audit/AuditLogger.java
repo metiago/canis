@@ -25,10 +25,6 @@ public final class AuditLogger {
         audit.info("event=key_accessed identity={} key={} remote={}", identity, key, remoteAddress);
     }
 
-    public static void keyListed(String identity, Object remoteAddress) {
-        audit.info("event=key_listed identity={} remote={}", identity, remoteAddress);
-    }
-
     public static void keyDeleted(String identity, String key, Object remoteAddress) {
         audit.info("event=key_deleted identity={} key={} remote={}", identity, key, remoteAddress);
     }

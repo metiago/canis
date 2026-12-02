@@ -1,9 +1,6 @@
 package io.canis.jpaw.utils;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 public class Parser {
@@ -16,20 +13,6 @@ public class Parser {
             return s.substring(3);
         }
         return s;
-    }
-
-    public static List<Map<String, Object>> parseArray(String message) {
-
-        List<Map<String, Object>> resp = new ArrayList<>();
-
-        List<String> arrays =
-                Arrays.stream(message.split("\\|a>")).filter(s -> !s.isEmpty()).toList();
-
-        for (String arrayValue : arrays) {
-            resp.add(parseMap(arrayValue));
-        }
-
-        return resp;
     }
 
     public static Map<String, Object> parseMap(String message) {
