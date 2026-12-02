@@ -387,7 +387,7 @@ class SocketClientTest {
             writeResponse(out, "Authentication successful");
             String publicKey =
                     Base64.getEncoder().encodeToString(wrappingKey.getPublic().getEncoded());
-            assertEquals("|get-public serviceA", in.readLine());
+            assertEquals("|get serviceA", in.readLine());
             writeResponse(out, "|s>" + publicKey);
             String decrypt = in.readLine();
             String encodedKey = decrypt.split("\\s+", 3)[2];

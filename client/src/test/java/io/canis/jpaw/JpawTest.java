@@ -1,14 +1,16 @@
 package io.canis.jpaw;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.canis.jpaw.client.Jpaw;
 import io.canis.jpaw.utils.Parser;
 import java.io.IOException;
-import java.util.Map;
+import java.security.PublicKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -61,16 +63,9 @@ class JpawTest {
 
     @Test
     void testGetCommand() throws IOException {
-        when(jPaw.get(anyString())).thenReturn(Map.of("name", "Mikey"));
-        Map<String, Object> result = jPaw.get("Mikey");
-        assertEquals("Mikey", result.get("name"));
-    }
-
-    @Test
-    void testGetPublicKeyCommand() throws IOException {
-        when(jPaw.getPublicKey(anyString())).thenReturn("public-key");
-        String result = jPaw.getPublicKey("Mikey");
-        assertEquals("public-key", result);
+        PublicKey publicKey = mock(PublicKey.class);
+        when(jPaw.get("Mikey")).thenReturn(publicKey);
+        assertSame(publicKey, jPaw.get("Mikey"));
     }
 
     @Test

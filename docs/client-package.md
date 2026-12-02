@@ -57,7 +57,20 @@ Service names must match `[A-Za-z0-9._-]{1,128}`. For example, `serviceA`, `serv
 Client methods throw `IllegalArgumentException` for an invalid name before sending a socket
 command.
 
-## Example
+## Public key lookup
+
+`PublicKey get(String serviceName) throws IOException` retrieves the RSA public key
+registered under the exact, case-sensitive service name. The client sends `|get`
+and decodes the response into a `java.security.PublicKey`. It returns `null` for
+an unregistered service. Communication failures, malformed responses, and other
+server errors raise `IOException`. `encryptFile` uses the same lookup and raises
+`IOException` when the key is missing.
+
+```java
+PublicKey publicKey = client.get("payment-service");
+```
+
+## File encryption example
 
 ```java
 import io.canis.jpaw.client.JpawClient;
@@ -70,9 +83,9 @@ public class Example {
     File decryptedFile = new File("payload.dec.txt");
 
     try (JpawClient client = new JpawClient()) {
-      client.set("serviceA");
-      client.encryptFile("serviceA", inputFile, encryptedFile);
-      client.decryptFile("serviceA", encryptedFile, decryptedFile);
+      client.set("payment-service");
+      client.encryptFile("payment-service", inputFile, encryptedFile);
+      client.decryptFile("payment-service", encryptedFile, decryptedFile);
     }
   }
 }

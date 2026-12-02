@@ -8,13 +8,15 @@ import io.canis.jpaw.utils.Parser;
 import java.io.File;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
 import java.security.PublicKey;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
-import java.util.Map;
 
 public class JpawClient implements Jpaw, AutoCloseable {
 
     private static final String OK = "OK";
+    private static final String KEY_NOT_FOUND = "ERROR: Key not found";
 
     private final SocketClient socketClient;
 
@@ -51,31 +53,27 @@ public class JpawClient implements Jpaw, AutoCloseable {
     }
 
     @Override
-    public Map<String, Object> get(String key) throws IOException {
-        String serviceName = ServiceNameValidator.requireValid(key);
-        String command = String.format("|get %s", serviceName);
-        var socketResp = this.socketClient.sendCommand(command);
-        String response = Parser.parseString(socketResp);
-        if ("ERROR: Key not found".equals(response)) {
+    public PublicKey get(String serviceName) throws IOException {
+        String command = String.format("|get %s", ServiceNameValidator.requireValid(serviceName));
+        String wireResponse = this.socketClient.sendCommand(command);
+        if (wireResponse == null || !wireResponse.startsWith("|s>")) {
+            throw new IOException("Malformed public key response from server.");
+        }
+
+        String response = Parser.parseString(wireResponse);
+        if (KEY_NOT_FOUND.equals(response)) {
             return null;
         }
         if (response.startsWith("ERROR:")) {
             throw new IOException(response);
         }
-        return Parser.parseMap(socketResp);
-    }
 
-    @Override
-    public String getPublicKey(String key) throws IOException {
-        String serviceName = ServiceNameValidator.requireValid(key);
-        String command = String.format("|get-public %s", serviceName);
-        String response = Parser.parseString(this.socketClient.sendCommand(command));
-
-        if (response.startsWith("ERROR:")) {
-            throw new IOException(response);
+        try {
+            byte[] encodedKey = Base64.getDecoder().decode(response);
+            return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(encodedKey));
+        } catch (IllegalArgumentException | GeneralSecurityException e) {
+            throw new IOException("Malformed public key response from server.", e);
         }
-
-        return response;
     }
 
     @Override
@@ -94,9 +92,11 @@ public class JpawClient implements Jpaw, AutoCloseable {
 
     @Override
     public void encryptFile(String key, File inputFile, File outputFile) throws IOException {
-        String serviceName = ServiceNameValidator.requireValid(key);
+        PublicKey publicKey = get(key);
+        if (publicKey == null) {
+            throw new IOException(KEY_NOT_FOUND);
+        }
         try {
-            PublicKey publicKey = EnvelopeCryptographer.publicKeyFromString(getPublicKey(serviceName));
             EnvelopeCryptographer.encryptFile(inputFile, outputFile, publicKey);
         } catch (GeneralSecurityException e) {
             throw new IOException("Failed to encrypt file.", e);

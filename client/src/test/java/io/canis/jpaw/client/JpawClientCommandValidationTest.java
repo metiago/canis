@@ -1,16 +1,24 @@
 package io.canis.jpaw.client;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
+import java.security.KeyPairGenerator;
+import java.security.PublicKey;
+import java.util.Base64;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -53,11 +61,45 @@ class JpawClientCommandValidationTest {
     }
 
     @Test
-    void testGetReturnsExistingMetadata() throws Exception {
+    void testGetDecodesPublicKey() throws Exception {
         JpawClient client = new JpawClient(socketClient);
-        when(socketClient.sendCommand("|get serviceA")).thenReturn("|ms>name:serviceA|ms>publicKey:public-key-a");
+        var keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+        byte[] encodedKey = keyPair.getPublic().getEncoded();
+        when(socketClient.sendCommand("|get serviceA"))
+                .thenReturn("|s>" + Base64.getEncoder().encodeToString(encodedKey));
 
-        assertEquals("serviceA", client.get("serviceA").get("name"));
+        PublicKey key = client.get("serviceA");
+        assertEquals("RSA", key.getAlgorithm());
+        assertArrayEquals(encodedKey, key.getEncoded());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"|s>", "|s>!bad-base64", "|s>YWJj", "|ms>publicKey:YWJj", "|i>100", "ERROR: Key not found"})
+    void testGetRejectsMalformedResponses(String response) throws Exception {
+        JpawClient client = new JpawClient(socketClient);
+        when(socketClient.sendCommand("|get serviceA")).thenReturn(response);
+
+        var error = assertThrows(IOException.class, () -> client.get("serviceA"));
+        assertEquals("Malformed public key response from server.", error.getMessage());
+    }
+
+    @Test
+    void testGetRejectsPrivateKeyAsPublicKey() throws Exception {
+        JpawClient client = new JpawClient(socketClient);
+        var keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+        var encodedKey = Base64.getEncoder().encodeToString(keyPair.getPrivate().getEncoded());
+        when(socketClient.sendCommand("|get serviceA")).thenReturn("|s>" + encodedKey);
+
+        assertThrows(IOException.class, () -> client.get("serviceA"));
+    }
+
+    @Test
+    void testGetPropagatesCommunicationFailures() throws Exception {
+        JpawClient client = new JpawClient(socketClient);
+        var failure = new EOFException();
+        when(socketClient.sendCommand("|get serviceA")).thenThrow(failure);
+
+        assertSame(failure, assertThrows(IOException.class, () -> client.get("serviceA")));
     }
 
     @Test
@@ -94,7 +136,6 @@ class JpawClientCommandValidationTest {
         for (String serviceName : invalidNames) {
             assertRejectsInvalidServiceName(() -> client.set(serviceName));
             assertRejectsInvalidServiceName(() -> client.get(serviceName));
-            assertRejectsInvalidServiceName(() -> client.getPublicKey(serviceName));
             assertRejectsInvalidServiceName(() -> client.decrypt(serviceName, new byte[] {1, 2, 3}));
             assertRejectsInvalidServiceName(
                     () -> client.encryptFile(serviceName, new File("input.txt"), new File("encrypted.dat")));

@@ -2,7 +2,7 @@
 
 ## What CANIS Is
 
-CANIS is an independent, MIT-licensed Java 25 key-recovery service and client for asynchronous encrypted-file exchange between Java services. A producer encrypts a file locally and publishes the encrypted file to shared storage.
+CANIS is an independent, MIT-licensed Java 25 key-recovery service and client for asynchronous encrypted-file exchange between Java services. A producer retrieves the registered RSA public key with `|get`, encrypts the file locally, and publishes the encrypted file to shared storage.
 
 CANIS is intended for organization-managed corporate environments with trusted host
 administrators, deployment automation, service accounts, and identity systems. It is not a
@@ -20,6 +20,12 @@ mvn clean verify
 ```
 
 Expect `BUILD SUCCESS` with no test failures. See the [Java Client Package](docs/client-package.md) and [deployment guide](docs/client-package-deploy.md) for client setup.
+
+Use `JpawClient.get` to retrieve the public key for a registered service. The method returns `null` when the service has no key.
+
+```java
+PublicKey publicKey = client.get("payment-service");
+```
 
 ## Documentation
 

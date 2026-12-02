@@ -9,7 +9,7 @@ import io.canis.jpaw.client.Jpaw;
 import io.canis.jpaw.client.JpawClient;
 import io.canis.jpaw.utils.Parser;
 import java.io.IOException;
-import java.util.Map;
+import java.security.PublicKey;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
@@ -34,9 +34,9 @@ class JpawIntegrationTest {
         var t1 = new Thread(() -> {
             try {
                 var str = Parser.parseString(canis.set("Bapi"));
-                var map = canis.get("Bapi");
+                var publicKey = canis.get("Bapi");
                 assertEquals("OK", str);
-                assertEquals("Bapi", map.get("name"));
+                assertEquals("RSA", publicKey.getAlgorithm());
             } catch (AssertionError e) {
                 assertionErrors[0] = e;
             } catch (IOException e) {
@@ -49,9 +49,9 @@ class JpawIntegrationTest {
         var t2 = new Thread(() -> {
             try {
                 var str = Parser.parseString(canis.set("Ziggy"));
-                var map = canis.get("Ziggy");
+                var publicKey = canis.get("Ziggy");
                 assertEquals("OK", str);
-                assertEquals("Ziggy", map.get("name"));
+                assertEquals("RSA", publicKey.getAlgorithm());
             } catch (AssertionError e) {
                 assertionErrors[1] = e;
             } catch (IOException e) {
@@ -94,9 +94,9 @@ class JpawIntegrationTest {
     @Test
     void testGetCommand() throws IOException {
         canis.set("Mikey");
-        Map<String, Object> result = canis.get("Mikey");
-        assertEquals("Mikey", result.get("name"));
-        assertNotNull(result.get("publicKey"));
+        PublicKey publicKey = canis.get("Mikey");
+        assertNotNull(publicKey);
+        assertEquals("RSA", publicKey.getAlgorithm());
     }
 
     @Test

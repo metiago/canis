@@ -138,7 +138,7 @@ public class SocketTest {
         }
 
         String resp = sendAuthenticatedCommand(String.format("|get %s", "appKey"));
-        assertTrue(resp.matches("\\|ms>.*"));
+        assertTrue(resp.matches("\\|s>[A-Za-z0-9+/]+={0,2}"));
     }
 
     String sendCommand(String command) throws Exception {
