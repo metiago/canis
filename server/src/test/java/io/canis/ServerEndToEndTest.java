@@ -57,7 +57,7 @@ class ServerEndToEndTest {
         try {
             int port = waitForPort(firstServer);
 
-            assertTrue(sendAuthenticatedCommand(port, "|version").contains("CANISP/1"));
+            assertEquals("|s>CANISP/1", sendAuthenticatedCommand(port, "|version"));
             assertTrue(sendAuthenticatedCommand(port, "|set serviceA").contains("OK"));
 
             String getResponse = sendAuthenticatedCommand(port, "|get serviceA");
@@ -65,8 +65,7 @@ class ServerEndToEndTest {
             assertTrue(getResponse.contains("|ms>publicKey:"));
             assertFalse(getResponse.contains("privateKey"));
 
-            String listResponse = sendAuthenticatedCommand(port, "|list");
-            assertTrue(listResponse.contains("|ms>name:serviceA"));
+            assertEquals("Unknown command", sendAuthenticatedCommand(port, "|list"));
         } finally {
             firstServer.stop();
         }
@@ -80,8 +79,7 @@ class ServerEndToEndTest {
             assertTrue(persistedResponse.contains("|ms>publicKey:"));
 
             assertTrue(sendAuthenticatedCommand(port, "|del serviceA").contains("OK"));
-            String listAfterDelete = sendAuthenticatedCommand(port, "|list");
-            assertFalse(listAfterDelete.contains("|ms>name:serviceA"));
+            assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get serviceA"));
         } finally {
             restartedServer.stop();
         }

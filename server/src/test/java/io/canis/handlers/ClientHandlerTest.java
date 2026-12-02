@@ -35,7 +35,6 @@ import java.security.KeyFactory;
 import java.security.KeyPairGenerator;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
@@ -131,34 +130,14 @@ public class ClientHandlerTest {
         assertFalse(message.contains(privateKey));
         assertFalse(runCommand("|get serviceA", store).contains(privateKey));
         assertFalse(runCommand("|get-public serviceA", store).contains(privateKey));
-        assertFalse(runCommand("|list", store).contains(privateKey));
     }
 
     @Test
-    void testListCommandUsesStoredEntries() throws Exception {
+    void removedListCommandIsUnknown() throws Exception {
         KeyValueStore store = mock(KeyValueStore.class);
-        when(store.list())
-                .thenReturn(List.of(new Entry("serviceA", "public-key-a"), new Entry("serviceB", "public-key-b")));
-
-        Socket socket = mock(Socket.class);
-        when(socket.getRemoteSocketAddress()).thenReturn(new InetSocketAddress("127.0.0.1", 3307));
-
-        ByteArrayOutputStream response = new ByteArrayOutputStream();
-        ClientHandler handler = new ClientHandler(
-                socket, new BufferedReader(new StringReader("|list")), new DataOutputStream(response), store);
-
-        handler.run();
-
-        String message = readResponse(response.toByteArray());
-
-        assertTrue(message.startsWith("|a>"));
-        assertTrue(message.contains("|ms>name:serviceA"));
-        assertTrue(message.contains("|ms>publicKey:public-key-a"));
-        assertTrue(message.contains("|ms>name:serviceB"));
-        assertTrue(message.contains("|ms>publicKey:public-key-b"));
-        assertFalse(message.contains("private-key-a"));
-        assertFalse(message.contains("private-key-b"));
-        verify(store).list();
+        assertEquals("Unknown command", runCommand("|list", store));
+        verify(store).ensureHealthy();
+        verifyNoMoreInteractions(store);
     }
 
     @Test

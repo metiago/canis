@@ -2,12 +2,10 @@ package io.canis.jpaw.client;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.List;
 import java.util.Map;
 
 /**
- * The {@code Canis} interface defines a contract for managing health status, setting, retrieving, deleting, and listing
- * key-value pairs in a kms system.
+ * The {@code Jpaw} interface provides health checks, key management by service name, and file encryption and recovery.
  */
 public interface Jpaw {
 
@@ -54,14 +52,6 @@ public interface Jpaw {
      * @throws IOException if an I/O error occurs or the key does not exist.
      */
     String getPublicKey(String key) throws IOException;
-
-    /**
-     * Lists all registered entries returned by the server.
-     *
-     * @return all visible entries.
-     * @throws IOException if an I/O error occurs while listing entries.
-     */
-    List<Map<String, Object>> list() throws IOException;
 
     /**
      * Decrypts encrypted data using the private key stored for the specified key. The private key remains on the

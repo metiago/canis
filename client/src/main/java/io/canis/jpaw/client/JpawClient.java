@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.PublicKey;
 import java.util.Base64;
-import java.util.List;
 import java.util.Map;
 
 public class JpawClient implements Jpaw, AutoCloseable {
@@ -77,13 +76,6 @@ public class JpawClient implements Jpaw, AutoCloseable {
         }
 
         return response;
-    }
-
-    @Override
-    public List<Map<String, Object>> list() throws IOException {
-        String command = "|list";
-        var socketResp = this.socketClient.sendCommand(command);
-        return Parser.parseArray(socketResp);
     }
 
     @Override

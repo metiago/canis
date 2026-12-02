@@ -20,7 +20,6 @@ import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
-import java.util.List;
 import java.util.NoSuchElementException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -90,7 +89,6 @@ public class ClientHandler implements Runnable {
         switch (Command.parse(input)) {
             case Command.Version() -> getProtocolVersion(out, remoteAddress);
             case Command.Health() -> healthCheck(out, remoteAddress);
-            case Command.ListKeys() -> listKeys(out, remoteAddress);
             case Command.Add(var serviceName) -> handleAdd(serviceName, out, remoteAddress);
             case Command.GetPublic(var serviceName) -> handleGetPublic(serviceName, out, remoteAddress);
             case Command.Get(var serviceName) -> handleGet(serviceName, out, remoteAddress);
@@ -116,13 +114,6 @@ public class ClientHandler implements Runnable {
         writeBytes(out, INVALID_COMMAND);
     }
 
-    private void listKeys(DataOutputStream out, SocketAddress remoteAddress) throws IOException {
-        logger.info("Listing keys for IP {}", remoteAddress);
-        List<Entry> entries = list();
-        AuditLogger.keyListed(serviceIdentity, remoteAddress);
-        writeBytes(out, Converter.toArrayOfMaps(entries));
-    }
-
     private void writeBytes(DataOutputStream out, String payload) throws IOException {
         var bytes = payload.getBytes(StandardCharsets.UTF_8);
         out.writeInt(bytes.length);
@@ -144,10 +135,6 @@ public class ClientHandler implements Runnable {
         AuditLogger.commandRejected(serviceIdentity, this.socket.getRemoteSocketAddress(), "invalid_service_name");
         sendResponse(out, INVALID_SERVICE_NAME.wireMessage());
         return false;
-    }
-
-    private List<Entry> list() throws IOException {
-        return store.list();
     }
 
     private void handleAdd(String serviceName, DataOutputStream out, SocketAddress remoteAddress)
