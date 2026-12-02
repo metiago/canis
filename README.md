@@ -2,7 +2,7 @@
 
 ## What CANIS Is
 
-CANIS is a Java 25 key-recovery service and client for asynchronous encrypted-file exchange between Java services. A producer encrypts a file locally and publishes the encrypted file to shared storage.
+CANIS is an independent, MIT-licensed Java 25 key-recovery service and client for asynchronous encrypted-file exchange between Java services. A producer encrypts a file locally and publishes the encrypted file to shared storage.
 
 CANIS is intended for organization-managed corporate environments with trusted host
 administrators, deployment automation, service accounts, and identity systems. It is not a
@@ -29,13 +29,16 @@ Expect `BUILD SUCCESS` with no test failures. See the [Java Client Package](docs
 - [Operational Recovery Runbook](docs/operational-recovery.md)
 - [Java Client Package](docs/client-package.md)
 - [Client Deployment Guide](docs/client-package-deploy.md)
+- [Versioning and Releases](docs/versioning.md)
 
 Repository layout: `docs/` contains product and operations documentation;
 `client/` contains the Java client; and `server/` contains the key service.
 
-## Release
+## Releases
 
-See [GitHub Releases](https://github.com/metiago/canis/releases) for release candidates and source archives.
+The server and parent project share a release version. The Java client has its own Maven version and release schedule. The development tree builds server `0.1.1-SNAPSHOT` and client `2.0.0-SNAPSHOT`. See the [versioning policy](docs/versioning.md) for tested compatibility and release instructions.
+
+Find server JARs, source archives, and SHA-256 checksums on [GitHub Releases](https://github.com/metiago/canis/releases) as releases become available. Published client versions are listed separately on [GitHub Packages](https://github.com/metiago/canis-client/packages/2344030).
 
 ## Security
 

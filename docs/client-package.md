@@ -8,17 +8,29 @@ limits, service-name validation, and file envelopes.
 
 Package: <https://github.com/metiago/canis-client/packages/2344030>
 
-## Dependency
+## Development dependency
 
-Use the published Maven artifact:
+Build and install the Java 25 client from this checkout before using the dependency below.
+
+```sh
+mvn -f client/pom.xml clean install
+```
 
 ```xml
 <dependency>
   <groupId>io.canis</groupId>
   <artifactId>client</artifactId>
-  <version>1.0.8</version>
+  <version>2.0.0-SNAPSHOT</version>
 </dependency>
 ```
+
+`2.0.0-SNAPSHOT` is the current source build. The planned stable `2.0.0` has yet to be
+published. The [package registry](https://github.com/metiago/canis-client/packages/2344030)
+lists the earlier stable versions through `1.0.8`. That version uses a plaintext connection
+and is incompatible with the current server's mandatory mutual TLS. See the
+[versioning guide](versioning.md) for details. To resolve a published client version,
+configure the `github` Maven repository and read credentials as described in the
+[package publishing guide](client-package-deploy.md).
 
 ## Configuration
 

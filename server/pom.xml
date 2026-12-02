@@ -11,13 +11,11 @@
 
   <artifactId>server</artifactId>
   <packaging>jar</packaging>
-  <version>0.1.1-SNAPSHOT</version>
 
   <dependencies>
     <dependency>
       <groupId>io.canis</groupId>
       <artifactId>client</artifactId>
-      <version>0.1.1-SNAPSHOT</version>
       <scope>test</scope>
     </dependency>
     <dependency>
