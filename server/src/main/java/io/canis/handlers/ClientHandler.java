@@ -5,6 +5,7 @@ import static io.canis.handlers.Command.INVALID_COMMAND;
 import static io.canis.handlers.Command.OK_COMMAND;
 import static io.canis.protocol.ProtocolError.*;
 
+import io.canis.RateLimiter;
 import io.canis.audit.AuditLogger;
 import io.canis.net.BoundedLineReader;
 import io.canis.net.BoundedLineReader.LineTooLongException;
@@ -14,12 +15,14 @@ import io.canis.store.KeyValueStore;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -84,8 +87,16 @@ public class ClientHandler implements Runnable {
     private void executeCommand(String input, DataOutputStream out) throws IOException, NoSuchAlgorithmException {
 
         var remoteAddress = this.socket.getRemoteSocketAddress();
+        var clientIp = (remoteAddress instanceof InetSocketAddress inet)
+                ? inet.getAddress().getHostAddress()
+                : Objects.toString(remoteAddress, "unknown");
+        var command = Command.parse(input);
+        if (!(command instanceof Command.Health) && !RateLimiter.allowRequest(clientIp)) {
+            sendResponse(out, RATE_LIMIT_EXCEEDED.wireMessage());
+            return;
+        }
 
-        switch (Command.parse(input)) {
+        switch (command) {
             case Command.Version() -> getProtocolVersion(out, remoteAddress);
             case Command.Health() -> healthCheck(out, remoteAddress);
             case Command.Add(var serviceName) -> handleAdd(serviceName, out, remoteAddress);
