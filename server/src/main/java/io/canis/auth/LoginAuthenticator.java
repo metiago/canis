@@ -54,8 +54,8 @@ public final class LoginAuthenticator {
             return Optional.empty();
         }
 
-        String username = credentials.get().username();
-        String password = credentials.get().password();
+        var username = credentials.get().username();
+        var password = credentials.get().password();
 
         if (isCredentialValid(username, password)) {
             logger.info("Authentication successful for username: {}", username);

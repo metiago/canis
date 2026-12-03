@@ -2,6 +2,7 @@ package io.canis.protocol;
 
 public enum ProtocolError {
     REQUEST_TOO_LARGE("REQUEST_TOO_LARGE", "Request too large"),
+    RATE_LIMIT_EXCEEDED("ERR_RATE_LIMIT_EXCEEDED", "Rate limit exceeded"),
     INVALID_SERVICE_NAME("INVALID_SERVICE_NAME", "Invalid service name"),
     INVALID_INPUT_FORMAT("INVALID_INPUT_FORMAT", "Invalid input format"),
     SERVICE_ALREADY_EXISTS("SERVICE_ALREADY_EXISTS", "Service already exists"),
