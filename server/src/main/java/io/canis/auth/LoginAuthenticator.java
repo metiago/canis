@@ -2,7 +2,8 @@ package io.canis.auth;
 
 import static io.canis.handlers.Command.LOGIN;
 
-import io.canis.audit.AuditLogger;
+import io.canis.audit.AuditEvent;
+import io.canis.audit.AuditEvent.FailureCategory;
 import io.canis.models.LoginCredentials;
 import io.canis.net.BoundedLineReader;
 import io.canis.net.BoundedLineReader.LineTooLongException;
@@ -34,14 +35,14 @@ public final class LoginAuthenticator {
             input = BoundedLineReader.readLine(in);
         } catch (LineTooLongException e) {
             logger.warn("Authentication request exceeded maximum size: {}", remoteAddress);
-            AuditLogger.authenticationFailed("unknown", remoteAddress, "request_too_large");
+            AuditEvent.authenticationFailed(remoteAddress, FailureCategory.REQUEST_TOO_LARGE);
             sendResponse(out, "Request too large");
             return Optional.empty();
         }
 
         if (input == null || !isLoginCommand(input)) {
             logger.info("Authentication failed: missing or invalid login command");
-            AuditLogger.authenticationFailed("unknown", remoteAddress, "missing_login");
+            AuditEvent.authenticationFailed(remoteAddress, FailureCategory.MISSING_LOGIN);
             sendResponse(out, "Authentication failed");
             return Optional.empty();
         }
@@ -49,7 +50,7 @@ public final class LoginAuthenticator {
         Optional<LoginCredentials> credentials = parseLoginCredentials(input);
         if (credentials.isEmpty()) {
             logger.info("Invalid input format when authenticating: {}", remoteAddress);
-            AuditLogger.authenticationFailed("unknown", remoteAddress, "invalid_login_format");
+            AuditEvent.authenticationFailed(remoteAddress, FailureCategory.INVALID_LOGIN_FORMAT);
             sendResponse(out, "Invalid input format");
             return Optional.empty();
         }
@@ -59,13 +60,13 @@ public final class LoginAuthenticator {
 
         if (isCredentialValid(username, password)) {
             logger.info("Authentication successful for username: {}", username);
-            AuditLogger.authenticationSucceeded(username, remoteAddress);
+            AuditEvent.authenticationSucceeded(username, remoteAddress);
             sendResponse(out, "Authentication successful");
             return Optional.of(username);
         }
 
         logger.info("Authentication failed: invalid credentials");
-        AuditLogger.authenticationFailed("unknown", remoteAddress, "invalid_credentials");
+        AuditEvent.authenticationFailed(remoteAddress, FailureCategory.INVALID_CREDENTIALS);
         sendResponse(out, "Authentication failed");
         return Optional.empty();
     }

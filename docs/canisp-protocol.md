@@ -74,5 +74,5 @@ All commands require an authenticated session. Payloads shown below follow the 4
 ## Compatibility & Auditing
 * Breaking wire changes are permitted under `CANISP/1` during pre-production development. Use client and server revisions that have been tested together.
 * The first production-ready release establishes the protocol compatibility baseline. From that release onward, backward compatibility is guaranteed within a protocol version, and incompatible changes require a new CANISP version. Encrypted file and database format identifiers are versioned independently. See the [versioning policy](versioning.md).
-* **Audit Logs (`io.canis.audit`):** Logs key-value events for authentication, key operations, decryption outcomes, and rejected commands. Logs include authenticated identity (or a generic identity on failed login), validated key names, remote addresses, and failure reasons.
-* **Log Exclusions & Limits:** Passwords, raw login lines, private keys, and payloads are never logged. Logs lack a formal schema, event IDs, or tamper-evident integrity checks.
+* **Audit Logs (`io.canis.audit`):** Emits versioned JSON lines for authentication, key operations, decryption outcomes, and rejected commands. See the [audit event schema](audit-schema.md) for fields, event matrix, examples, compatibility, and operator responsibilities.
+* **Log Exclusions & Limits:** Passwords, raw login lines, private keys, and payloads are never logged. Optional correlation IDs do not provide tamper evidence.
