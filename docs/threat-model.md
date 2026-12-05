@@ -66,3 +66,4 @@ CANIS uses a **shared trust domain**. Valid TLS certificates and credentials gra
 The `io.canis.audit` logger records authentication attempts, key operations, decrypt outcomes, and rejected commands.
 - **Logged:** Authenticated credential identity (generic label on failed logins), validated key names, remote IP addresses, and fixed failure reasons.
 - **Never Logged:** Passwords, raw login commands, private keys, or encrypted/decrypted payloads.
+- **Schema and operations:** See the [audit event schema](audit-schema.md). Operators must collect audit output and set retention and access controls for their environment; the records have no tamper-evident integrity guarantee.

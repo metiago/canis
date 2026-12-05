@@ -69,6 +69,9 @@ class ServerEndToEndTest {
             assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get servicea"));
             assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get service"));
 
+            // The next commands exercise parsing, not the five-requests-per-second limit.
+            Thread.sleep(1100);
+
             assertEquals("Unknown command", sendAuthenticatedCommand(port, "|get-public serviceA"));
             assertEquals("Unknown command", sendAuthenticatedCommand(port, "|list"));
         } finally {
@@ -143,6 +146,7 @@ class ServerEndToEndTest {
             firstServer.stop();
         }
 
+        Thread.sleep(1100); // A restart keeps the process-wide rate-limit window.
         Server secondServer = startServer(databasePath, secretKeyPath);
         try {
             var environment = new io.canis.jpaw.pojo.Environment(
@@ -161,6 +165,7 @@ class ServerEndToEndTest {
             secondServer.stop();
         }
 
+        Thread.sleep(1100);
         Server thirdServer = startServer(databasePath, secretKeyPath);
         try {
             var environment = new io.canis.jpaw.pojo.Environment(
