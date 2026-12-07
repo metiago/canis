@@ -32,15 +32,11 @@ public final class JpawConsole {
 
                 try {
                     switch (action) {
-                        case "help" ->
-                            System.out.println(
-                                    "health, version, list, set NAME, get NAME, public NAME, delete NAME, quit");
+                        case "help" -> System.out.println("health, version, set NAME, get NAME, delete NAME, quit");
                         case "health" -> System.out.println(client.health());
                         case "version" -> System.out.println(client.protocolVersion());
-                        case "list" -> client.list().forEach(entry -> System.out.println(entry.get("name")));
                         case "set" -> System.out.println(client.set(name(command)));
                         case "get" -> System.out.println(client.get(name(command)));
-                        case "public" -> System.out.println(client.getPublicKey(name(command)));
                         case "delete" -> System.out.println(client.delete(name(command)));
                         default -> System.out.println("Unknown command. Type help for commands.");
                     }

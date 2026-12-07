@@ -35,12 +35,16 @@ import java.security.KeyFactory;
 import java.security.KeyPairGenerator;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
-import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
 public class ClientHandlerTest {
+
+    private static final AtomicInteger NEXT_CLIENT_IP = new AtomicInteger(1);
 
     @TempDir
     Path tempDir;
@@ -54,7 +58,11 @@ public class ClientHandlerTest {
 
         ByteArrayOutputStream response = new ByteArrayOutputStream();
         ClientHandler handler = new ClientHandler(
-                socket, new BufferedReader(new StringReader("|version")), new DataOutputStream(response), store);
+                socket,
+                new BufferedReader(new StringReader("|version")),
+                new DataOutputStream(response),
+                store,
+                "test-service");
 
         handler.run();
 
@@ -71,7 +79,11 @@ public class ClientHandlerTest {
         String oversizedCommand = "x".repeat(BoundedLineReader.MAX_LINE_CHARS + 1);
         ByteArrayOutputStream response = new ByteArrayOutputStream();
         ClientHandler handler = new ClientHandler(
-                socket, new BufferedReader(new StringReader(oversizedCommand)), new DataOutputStream(response), store);
+                socket,
+                new BufferedReader(new StringReader(oversizedCommand)),
+                new DataOutputStream(response),
+                store,
+                "test-service");
 
         handler.run();
 
@@ -124,85 +136,116 @@ public class ClientHandlerTest {
         assertArrayEquals(plaintext, Base64.getDecoder().decode(decryptedBase64));
         assertTrue(auditAppender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
-                .anyMatch(event -> event.contains("event=decrypt_success identity=serviceB key=serviceA")));
+                .anyMatch(event -> event.contains("\"eventType\":\"decrypt\"")
+                        && event.contains("\"result\":\"success\"")
+                        && event.contains("\"authIdentity\":\"serviceB\"")
+                        && event.contains("\"keyName\":\"serviceA\"")));
         assertFalse(auditAppender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
                 .anyMatch(event -> event.contains(privateKey)));
         assertFalse(message.contains(privateKey));
-        assertFalse(runCommand("|get serviceA", store).contains(privateKey));
-        assertFalse(runCommand("|get-public serviceA", store).contains(privateKey));
-        assertFalse(runCommand("|list", store).contains(privateKey));
+        String publicKeyResponse = runCommand("|get serviceA", store);
+        assertEquals("|s>" + store.get("serviceA").publicKey(), publicKeyResponse);
+        assertFalse(publicKeyResponse.contains(privateKey));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"|list", "|get-public", "|get-public serviceA", "|getserviceA"})
+    void unsupportedCommandsDoNotLookUpKeys(String command) throws Exception {
+        KeyValueStore store = mock(KeyValueStore.class);
+        assertEquals("Unknown command", runCommand(command, store));
+        verify(store).ensureHealthy();
+        verifyNoMoreInteractions(store);
     }
 
     @Test
-    void testListCommandUsesStoredEntries() throws Exception {
+    void testGetReturnsOnlyPublicKeyAndAuditsAccess() throws Exception {
         KeyValueStore store = mock(KeyValueStore.class);
-        when(store.list())
-                .thenReturn(List.of(new Entry("serviceA", "public-key-a"), new Entry("serviceB", "public-key-b")));
-
-        Socket socket = mock(Socket.class);
-        when(socket.getRemoteSocketAddress()).thenReturn(new InetSocketAddress("127.0.0.1", 3307));
-
-        ByteArrayOutputStream response = new ByteArrayOutputStream();
-        ClientHandler handler = new ClientHandler(
-                socket, new BufferedReader(new StringReader("|list")), new DataOutputStream(response), store);
-
-        handler.run();
-
-        String message = readResponse(response.toByteArray());
-
-        assertTrue(message.startsWith("|a>"));
-        assertTrue(message.contains("|ms>name:serviceA"));
-        assertTrue(message.contains("|ms>publicKey:public-key-a"));
-        assertTrue(message.contains("|ms>name:serviceB"));
-        assertTrue(message.contains("|ms>publicKey:public-key-b"));
-        assertFalse(message.contains("private-key-a"));
-        assertFalse(message.contains("private-key-b"));
-        verify(store).list();
-    }
-
-    @Test
-    void testGetPublicCommandReturnsOnlyPublicKey() throws Exception {
-        KeyValueStore store = mock(KeyValueStore.class);
-        when(store.get("serviceA")).thenReturn(new Entry("serviceA", "public-key-a"));
-
-        Socket socket = mock(Socket.class);
-        when(socket.getRemoteSocketAddress()).thenReturn(new InetSocketAddress("127.0.0.1", 3307));
-
-        ByteArrayOutputStream response = new ByteArrayOutputStream();
-        ClientHandler handler = new ClientHandler(
-                socket,
-                new BufferedReader(new StringReader("|get-public serviceA")),
-                new DataOutputStream(response),
-                store);
-
-        handler.run();
-
-        String message = readResponse(response.toByteArray());
-
-        assertTrue(message.startsWith("|s>"));
-        assertTrue(message.contains("public-key-a"));
-        assertFalse(message.contains("private-key-a"));
+        String publicKey = Base64.getEncoder()
+                .encodeToString(KeyPairGenerator.getInstance("RSA")
+                        .generateKeyPair()
+                        .getPublic()
+                        .getEncoded());
+        when(store.get("serviceA")).thenReturn(new Entry("serviceA", publicKey));
+        Logger auditLogger = (Logger) LoggerFactory.getLogger("io.canis.audit");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        auditLogger.addAppender(appender);
+        try {
+            assertEquals("|s>" + publicKey, runCommand("|get serviceA", store));
+            verify(store).get("serviceA");
+            assertTrue(appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("\"operation\":\"get\"")
+                            && message.contains("\"result\":\"success\"")
+                            && message.contains("\"keyName\":\"serviceA\"")));
+        } finally {
+            auditLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test
     void testGetMissingKeyReturnsKeyNotFound() throws Exception {
         KeyValueStore store = mock(KeyValueStore.class);
-
-        assertEquals(stringResponse(ProtocolError.KEY_NOT_FOUND), runCommand("|get missing", store));
-        verify(store).get("missing");
+        Logger auditLogger = (Logger) LoggerFactory.getLogger("io.canis.audit");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        auditLogger.addAppender(appender);
+        try {
+            assertEquals(stringResponse(ProtocolError.KEY_NOT_FOUND), runCommand("|get missing", store));
+            verify(store).get("missing");
+            assertTrue(appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("\"operation\":\"get\"")
+                            && message.contains("\"keyName\":\"missing\"")
+                            && message.contains("\"failureCategory\":\"key_not_found\"")));
+        } finally {
+            auditLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test
-    void testGetExistingKeyReturnsMetadataWithoutPrivateKey() throws Exception {
+    void rateLimitedCommandRecordsItsOperationWithoutInput() throws Exception {
         KeyValueStore store = mock(KeyValueStore.class);
-        when(store.get("serviceA")).thenReturn(new Entry("serviceA", "public-key-a"));
+        Logger auditLogger = (Logger) LoggerFactory.getLogger("io.canis.audit");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        auditLogger.addAppender(appender);
+        try {
+            for (int i = 0; i < 6; i++) {
+                Socket socket = mock(Socket.class);
+                when(socket.getRemoteSocketAddress()).thenReturn(new InetSocketAddress("127.0.2.1", 3307));
+                ByteArrayOutputStream response = new ByteArrayOutputStream();
+                new ClientHandler(
+                                socket,
+                                new BufferedReader(new StringReader("|version")),
+                                new DataOutputStream(response),
+                                store,
+                                "test-service")
+                        .run();
+                if (i == 5) {
+                    assertEquals(
+                            stringResponse(ProtocolError.RATE_LIMIT_EXCEEDED), readResponse(response.toByteArray()));
+                }
+            }
+            assertTrue(appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("\"operation\":\"version\"")
+                            && message.contains("\"failureCategory\":\"rate_limit_exceeded\"")));
+        } finally {
+            auditLogger.detachAppender(appender);
+            appender.stop();
+        }
+    }
 
-        String response = runCommand("|get serviceA", store);
+    @Test
+    void testGetEntryWithoutPublicKeyReturnsKeyNotFound() throws Exception {
+        KeyValueStore store = mock(KeyValueStore.class);
+        when(store.get("serviceA")).thenReturn(new Entry("serviceA", null));
 
-        assertTrue(response.contains("|ms>name:serviceA"));
-        assertTrue(response.contains("|ms>publicKey:public-key-a"));
-        assertFalse(response.contains("private-key-a"));
+        assertEquals(stringResponse(ProtocolError.KEY_NOT_FOUND), runCommand("|get serviceA", store));
     }
 
     @Test
@@ -229,6 +272,28 @@ public class ClientHandlerTest {
         verify(store).create("serviceA");
     }
 
+    @Test
+    void testDeleteReturnsOkAndRecordsAuditEvent() throws Exception {
+        KeyValueStore store = mock(KeyValueStore.class);
+        Logger auditLogger = (Logger) LoggerFactory.getLogger("io.canis.audit");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        auditLogger.addAppender(appender);
+
+        try {
+            assertEquals("|s>OK", runCommand("|del serviceA", store));
+            verify(store).delete("serviceA");
+            assertTrue(appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("\"operation\":\"del\"")
+                            && message.contains("\"result\":\"success\"")
+                            && message.contains("\"keyName\":\"serviceA\"")));
+        } finally {
+            auditLogger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
     private void verifyNoInteractionsAfterGet(KeyValueStore store) throws Exception {
         org.mockito.Mockito.verify(store, org.mockito.Mockito.never()).create(org.mockito.ArgumentMatchers.anyString());
     }
@@ -236,7 +301,13 @@ public class ClientHandlerTest {
     @Test
     void testInvalidServiceNamesAreRejectedBeforeStoreAccess() throws Exception {
         String[] invalidServiceNameCommands = {
-            "|set service A", "|get service|A", "|get-public service:A", "|decrypt service|A YWJj", "|del service:A"
+            "|set service A",
+            "|get",
+            "|get ",
+            "|get service|A",
+            "|get service:A",
+            "|decrypt service|A YWJj",
+            "|del service:A"
         };
 
         for (String command : invalidServiceNameCommands) {
@@ -318,8 +389,9 @@ public class ClientHandlerTest {
             verifyNoMoreInteractions(store);
             assertTrue(appender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
-                    .anyMatch(logMessage -> logMessage.contains("event=command_rejected")
-                            && logMessage.contains("reason=invalid_service_name")));
+                    .anyMatch(logMessage -> logMessage.contains("\"eventType\":\"command_rejected\"")
+                            && logMessage.contains("\"operation\":\"set\"")
+                            && logMessage.contains("\"failureCategory\":\"invalid_service_name\"")));
             assertFalse(appender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
                     .anyMatch(logMessage -> logMessage.contains("|set service|A") || logMessage.contains("service|A")));
@@ -361,11 +433,16 @@ public class ClientHandlerTest {
 
     private String runCommand(String command, KeyValueStore store) throws Exception {
         Socket socket = mock(Socket.class);
-        when(socket.getRemoteSocketAddress()).thenReturn(new InetSocketAddress("127.0.0.1", 3307));
+        when(socket.getRemoteSocketAddress())
+                .thenReturn(new InetSocketAddress("127.0.1." + NEXT_CLIENT_IP.getAndIncrement(), 3307));
 
         ByteArrayOutputStream response = new ByteArrayOutputStream();
         ClientHandler handler = new ClientHandler(
-                socket, new BufferedReader(new StringReader(command)), new DataOutputStream(response), store);
+                socket,
+                new BufferedReader(new StringReader(command)),
+                new DataOutputStream(response),
+                store,
+                "test-service");
 
         handler.run();
 

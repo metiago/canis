@@ -1,0 +1,58 @@
+name: CANIS Java Client Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out selected tag
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Require matching client tag and clean checkout
+        run: |
+          set -euo pipefail
+          version="$(python3 .github/scripts/release-version.py client)"
+          echo "RELEASE_VERSION=${version}" >> "$GITHUB_ENV"
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          server-id: github
+          server-username: CANIS_PACKAGES_USERNAME
+          server-password: CANIS_PACKAGES_TOKEN
+
+      - name: Require an unused Maven version
+        env:
+          GH_TOKEN: ${{ secrets.CANIS_PACKAGES_TOKEN }}
+        run: |
+          set -euo pipefail
+          published_versions="$(gh api --paginate 'users/metiago/packages/maven/io.canis.client/versions?per_page=100' --jq '.[].name')"
+          if grep --fixed-strings --line-regexp --quiet -- "$RELEASE_VERSION" <<< "$published_versions"; then
+            echo "io.canis:client:${RELEASE_VERSION} already exists in GitHub Packages." >&2
+            exit 1
+          fi
+
+      - name: Verify and deploy the client only
+        env:
+          CANIS_PACKAGES_USERNAME: ${{ vars.CANIS_PACKAGES_USERNAME }}
+          CANIS_PACKAGES_TOKEN: ${{ secrets.CANIS_PACKAGES_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${CANIS_PACKAGES_USERNAME:?Set the CANIS_PACKAGES_USERNAME repository variable}"
+          : "${CANIS_PACKAGES_TOKEN:?Set the CANIS_PACKAGES_TOKEN repository secret}"
+          mvn --batch-mode --no-transfer-progress -f client/pom.xml clean deploy

@@ -20,30 +20,6 @@ public class EnvironmentLoaderTest {
         assertEquals("123", environment.password());
         assertEquals(3307, environment.port());
         assertEquals(Path.of("secret.txt"), environment.secretKeyPath());
-        assertEquals("123", environment.serviceCredentials().get("admin"));
-    }
-
-    @Test
-    void testLoadEnvironmentWithServiceCredentials() {
-        Map<String, String> rawEnvironment = validEnvironment();
-        rawEnvironment.put("CANIS_SERVICE_CREDENTIALS", "serviceA:secret-a, serviceB:secret:b:with:colons");
-
-        Environment environment = EnvironmentLoader.loadEnvironment(rawEnvironment);
-
-        assertEquals("secret-a", environment.serviceCredentials().get("serviceA"));
-        assertEquals("secret:b:with:colons", environment.serviceCredentials().get("serviceB"));
-        assertEquals("123", environment.serviceCredentials().get("admin"));
-    }
-
-    @Test
-    void testLoadEnvironmentRejectsInvalidServiceCredentials() {
-        Map<String, String> environment = validEnvironment();
-        String sensitiveValue = "configuration-secret-sentinel";
-        environment.put("CANIS_SERVICE_CREDENTIALS", ":" + sensitiveValue);
-
-        IllegalStateException failure =
-                assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
-        assertFalse(failure.toString().contains(sensitiveValue));
     }
 
     @Test

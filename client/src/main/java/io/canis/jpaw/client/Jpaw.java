@@ -2,12 +2,10 @@ package io.canis.jpaw.client;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.List;
-import java.util.Map;
+import java.security.PublicKey;
 
 /**
- * The {@code Canis} interface defines a contract for managing health status, setting, retrieving, deleting, and listing
- * key-value pairs in a kms system.
+ * The {@code Jpaw} interface provides health checks, key management by service name, and file encryption and recovery.
  */
 public interface Jpaw {
 
@@ -37,31 +35,14 @@ public interface Jpaw {
     String set(String key) throws IOException;
 
     /**
-     * Retrieves the value associated with the specified key.
+     * Retrieves the RSA public key registered under the exact service name.
      *
-     * @param key the key whose associated value is to be retrieved.
-     * @return a {@code Map<String, Object>} containing the value associated with the key, or {@code null} if the key
-     *     does not exist.
-     * @throws IOException if an I/O or server error occurs while retrieving the value.
+     * @param serviceName the registered service name.
+     * @return the public key, or {@code null} if no key exists for the service.
+     * @throws IOException if communication fails, the server reports another error, or the response is malformed.
+     * @throws IllegalArgumentException if the service name is invalid.
      */
-    Map<String, Object> get(String key) throws IOException;
-
-    /**
-     * Retrieves the public key for a registered key.
-     *
-     * @param key the registered key whose public key should be returned.
-     * @return the public key encoded as Base64.
-     * @throws IOException if an I/O error occurs or the key does not exist.
-     */
-    String getPublicKey(String key) throws IOException;
-
-    /**
-     * Lists all registered entries returned by the server.
-     *
-     * @return all visible entries.
-     * @throws IOException if an I/O error occurs while listing entries.
-     */
-    List<Map<String, Object>> list() throws IOException;
+    PublicKey get(String serviceName) throws IOException;
 
     /**
      * Decrypts encrypted data using the private key stored for the specified key. The private key remains on the
@@ -80,7 +61,7 @@ public interface Jpaw {
      * @param key the registered key whose public key should wrap the file key.
      * @param inputFile plaintext file to encrypt.
      * @param outputFile encrypted envelope output file.
-     * @throws IOException if an I/O or encryption error occurs.
+     * @throws IOException if the public key is missing or an I/O or encryption error occurs.
      */
     void encryptFile(String key, File inputFile, File outputFile) throws IOException;
 

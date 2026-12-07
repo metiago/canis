@@ -128,6 +128,7 @@ class ServerTlsSecurityTest {
     void rejectsInvalidCredentialsAndCommandsBeforeLogin() throws Exception {
         assertEquals("Authentication failed", login("|login admin:wrong"));
         assertEquals("Authentication failed", login("|health"));
+        assertEquals("Authentication failed", login("|get serviceA"));
     }
 
     @Test
@@ -172,12 +173,16 @@ class ServerTlsSecurityTest {
             assertEquals(6, auditAppender.list.size());
             assertTrue(auditAppender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
-                    .allMatch(message -> message.startsWith("event=auth_failure identity=unknown remote=")));
+                    .allMatch(message -> message.contains("\"eventType\":\"authentication\"")
+                            && message.contains("\"result\":\"failure\"")
+                            && message.contains("\"unverifiedIdentity\":\"unknown\"")
+                            && !message.contains("\"authIdentity\"")));
 
             assertEquals("Authentication successful", login("|login admin:123"));
             assertTrue(auditAppender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
-                    .anyMatch(message -> message.startsWith("event=auth_success identity=admin remote=")));
+                    .anyMatch(message -> message.contains("\"result\":\"success\"")
+                            && message.contains("\"authIdentity\":\"admin\"")));
         } finally {
             serverLogger.detachAppender(serverAppender);
             auditLogger.detachAppender(auditAppender);

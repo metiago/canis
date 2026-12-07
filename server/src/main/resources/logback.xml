@@ -5,6 +5,17 @@
     </encoder>
   </appender>
 
+  <appender name="AUDIT_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%msg%n</pattern>
+      <charset>UTF-8</charset>
+    </encoder>
+  </appender>
+
+  <logger name="io.canis.audit" level="info" additivity="false">
+    <appender-ref ref="AUDIT_CONSOLE" />
+  </logger>
+
   <appender name="ROLLING" class="ch.qos.logback.core.rolling.RollingFileAppender">
     <file>logs/application.log</file>
     <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
@@ -20,6 +31,6 @@
 
   <root level="info">
     <appender-ref ref="CONSOLE" />
-    <appender-ref ref="ROLLING" />
+<!--    <appender-ref ref="ROLLING" />-->
   </root>
 </configuration>

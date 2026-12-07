@@ -1,0 +1,46 @@
+package io.canis.handlers;
+
+public sealed interface Command {
+
+    String CANISP_VERSION = "CANISP/1";
+    String LOGIN = "|login";
+    String VERSION = "|version";
+    String HEALTH = "|health";
+    String ADD = "|set ";
+    String GET = "|get";
+    String DELETE = "|del ";
+    String DECRYPT = "|decrypt ";
+    String INVALID_COMMAND = "Unknown command";
+    String OK_COMMAND = "OK";
+
+    record Version() implements Command {}
+
+    record Health() implements Command {}
+
+    record Add(String serviceName) implements Command {}
+
+    record Get(String serviceName) implements Command {}
+
+    record Decrypt(String payload) implements Command {}
+
+    record Delete(String serviceName) implements Command {}
+
+    record Unknown() implements Command {}
+
+    static Command parse(String input) {
+        return switch (input) {
+            case VERSION -> new Version();
+            case HEALTH -> new Health();
+            case String s when s.startsWith(ADD) -> new Add(extractArg(s, ADD));
+            case GET -> new Get("");
+            case String s when s.startsWith(GET + " ") || s.startsWith(GET + "\t") -> new Get(extractArg(s, GET));
+            case String s when s.startsWith(DECRYPT) -> new Decrypt(extractArg(s, DECRYPT));
+            case String s when s.startsWith(DELETE) -> new Delete(extractArg(s, DELETE));
+            case null, default -> new Unknown();
+        };
+    }
+
+    private static String extractArg(String input, String prefix) {
+        return input.substring(prefix.length()).trim();
+    }
+}

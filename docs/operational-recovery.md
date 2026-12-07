@@ -43,33 +43,43 @@ candidate for the previous committed state, not proof that it is current or vali
 establish its matching key, and follow the database recovery sequence above. If no valid pair is
 available, existing encrypted envelopes cannot be recovered through CANIS.
 
-## Filesystem requirements and crash drill
+## Filesystem requirements and crash validation
 
 Keep `db.dat`, its temporary files, and `db.dat.canis-recovery` in one directory on one
-filesystem. That filesystem must support same-directory atomic moves and restrictive POSIX
-permissions or Windows ACLs. CANIS forces staged file contents to storage, but the two moves are
-not one transaction and CANIS does not force directory metadata. A successful CI run checks
-normal filesystem behavior; it does not prove that a power loss preserves directory entries.
+filesystem. The filesystem must support same-directory atomic moves and access controls that
+protect the database and master key. CANIS forces staged file contents before replacement. It
+does not force directory metadata, and the two moves are not one atomic transaction. A successful
+CI run checks normal filesystem behavior; it cannot prove what survives a sudden power loss.
 
-Before using a new filesystem or deployment layout, run a recovery drill on a disposable copy
-of that layout. The [manual VM crash test](../server/src/test/java/io/canis/store/CRASH-DURABILITY.md)
-pauses the real database write at its critical points. Record the result for each layout:
+Before accepting a new filesystem or deployment layout, validate sudden-loss behavior on a
+disposable VM with the same mount and storage configuration. Preserve a disk image before
+inspecting candidates. Record the OS, filesystem, mount or volume options, storage
+configuration, surviving paths, whether an existing encrypted envelope still decrypts, and
+whether an acknowledged new key survives. Normal startup and `--init-db` must refuse an
+unresolved recovery file. Restore a verified database with its matching master key using the
+procedure above before returning to service. The repository no longer includes a test hook for
+pausing a write at a chosen replacement step.
 
-1. Record the OS, filesystem type, mount or volume options, container bind mounts, and paths used
-   for the database and key. Create an encrypted test envelope and a protected copy of the
-   matching database and master key.
-2. With the service stopped, reproduce the state between moves by atomically moving `db.dat` to
-   `db.dat.canis-recovery` in the same directory. Restart and confirm that normal
-   startup and `--init-db` both refuse the unresolved recovery file without creating `db.dat`.
-3. Restore the verified database and matching key using the recovery sequence above. Restart and
-   decrypt the envelope created before the interruption. Repeat with both `db.dat` and a
-   recovery file present; startup must still refuse service.
-4. On a disposable host, repeat the drill with a real interruption or power-loss test. Check
-   which directory entries survive, whether the recovery file remains decryptable, and whether
-   the original database can be restored. Record the result for each filesystem and layout.
+Treat a layout as unvalidated until all three sudden-loss stages pass on that layout. Keep
+protected backups of both the database and matching key even after validation. A VM hard-off
+models sudden guest loss; deployments requiring physical host or storage power-loss guarantees
+must validate those separately.
 
-Treat a layout as unvalidated until the real interruption test passes. Preserve protected
-backups of both the database and matching key even after validation.
+### Validation record
+
+The [2026-11-30 Linux and Windows CI run](https://github.com/metiago/canis/actions/runs/46513539411)
+passed the POSIX symlink and unwritable-directory failure cases, including sanitized failure
+logs. Those one-time POSIX cases were removed after validation. The process-crash drill was also
+retired after its test-only replacement callbacks were removed; CI no longer rehearses crashes
+at each replacement step.
+
+On 2026-11-30, the crash drill's process-halt mode ran on a local Windows NTFS volume. The
+`old-moved` check found a valid recovery file and no active database; the `new-installed` check
+found both candidates valid and startup refused the unresolved recovery file; the `returned`
+check found the acknowledged new key in the active database with no recovery file. Each check
+also verified that the original encrypted envelope remained decryptable. This is process-crash
+evidence only. Sudden VM or storage power-loss behavior and deployment-specific mount layouts
+have not yet been validated.
 
 ## Master-key problems
 

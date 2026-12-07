@@ -8,17 +8,29 @@ limits, service-name validation, and file envelopes.
 
 Package: <https://github.com/metiago/canis-client/packages/2344030>
 
-## Dependency
+## Development dependency
 
-Use the published Maven artifact:
+Build and install the Java 25 client from this checkout before using the dependency below.
+
+```sh
+mvn -f client/pom.xml clean install
+```
 
 ```xml
 <dependency>
   <groupId>io.canis</groupId>
   <artifactId>client</artifactId>
-  <version>1.0.8</version>
+  <version>2.0.0-SNAPSHOT</version>
 </dependency>
 ```
+
+`2.0.0-SNAPSHOT` is the current source build. The planned stable `2.0.0` has yet to be
+published. The [package registry](https://github.com/metiago/canis-client/packages/2344030)
+lists the earlier stable versions through `1.0.8`. That version uses a plaintext connection
+and is incompatible with the current server's mandatory mutual TLS. See the
+[versioning guide](versioning.md) for details. To resolve a published client version,
+configure the `github` Maven repository and read credentials as described in the
+[package publishing guide](client-package-deploy.md).
 
 ## Configuration
 
@@ -45,7 +57,20 @@ Service names must match `[A-Za-z0-9._-]{1,128}`. For example, `serviceA`, `serv
 Client methods throw `IllegalArgumentException` for an invalid name before sending a socket
 command.
 
-## Example
+## Public key lookup
+
+`PublicKey get(String serviceName) throws IOException` retrieves the RSA public key
+registered under the exact, case-sensitive service name. The client sends `|get`
+and decodes the response into a `java.security.PublicKey`. It returns `null` for
+an unregistered service. Communication failures, malformed responses, and other
+server errors raise `IOException`. `encryptFile` uses the same lookup and raises
+`IOException` when the key is missing.
+
+```java
+PublicKey publicKey = client.get("payment-service");
+```
+
+## File encryption example
 
 ```java
 import io.canis.jpaw.client.JpawClient;
@@ -58,9 +83,9 @@ public class Example {
     File decryptedFile = new File("payload.dec.txt");
 
     try (JpawClient client = new JpawClient()) {
-      client.set("serviceA");
-      client.encryptFile("serviceA", inputFile, encryptedFile);
-      client.decryptFile("serviceA", encryptedFile, decryptedFile);
+      client.set("payment-service");
+      client.encryptFile("payment-service", inputFile, encryptedFile);
+      client.decryptFile("payment-service", encryptedFile, decryptedFile);
     }
   }
 }

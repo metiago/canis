@@ -18,3 +18,9 @@ replay_pid*
 *.ipr
 out/
 .run
+
+# build output and local data (from develop)
+target/
+/logs/
+.dat
+.txt

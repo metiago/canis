@@ -1,118 +1,76 @@
-# Deploying the CANIS Client Package
+# Publishing the CANIS Java client
 
-This project publishes the Java client as a Maven package to GitHub Packages.
+The `CANIS Java Client Release` workflow publishes `io.canis:client` to
+[GitHub Packages](https://github.com/metiago/canis-client/packages/2344030). It
+uses the Maven repository `https://maven.pkg.github.com/metiago/canis-client`.
 
-Package repository:
+## Configure the publisher
 
-```text
-https://maven.pkg.github.com/metiago/canis-client
-```
+In the `metiago/canis` Actions settings, set the `CANIS_PACKAGES_USERNAME` repository
+variable to the publishing account and set `CANIS_PACKAGES_TOKEN` to that account's
+classic personal access token. The account needs write access to the destination
+repository, and the token needs `read:packages` and `write:packages`. The workflow uses
+the token to check existing versions and authenticate Maven to `metiago/canis-client`.
 
-## 1. Create a GitHub Token
+## Release from a client tag
 
-Create a classic GitHub personal access token with package publishing access.
+1. Prepare a reviewed commit on `develop`. Set the artifact version in `client/pom.xml`
+   and the managed `canis.client.version` in the root POM to the same release version.
+   Record compatibility for that version in the [versioning guide](versioning.md).
+2. Verify the full reactor with Java 25 and `mvn clean verify`. Push the matching
+   annotated client tag. For the future `2.0.0` release, the commands are
 
-Required scopes:
+   ```sh
+   git tag -a client-v2.0.0 -m "CANIS Java client 2.0.0"
+   git push origin refs/tags/client-v2.0.0
+   gh workflow run release-client.yml --ref client-v2.0.0
+   ```
 
-```text
-write:packages
-read:packages
-```
+3. Check that the workflow succeeded and that the new version appears in
+   [GitHub Packages](https://github.com/metiago/canis-client/packages/2344030).
+   Resolve the new version from a separate Maven project. Advance the client to
+   its next `-SNAPSHOT` version in both source POM declarations on `develop`.
 
-If the package or repository is private, the token may also need:
+The workflow rejects snapshots, mismatched tags, and versions already listed in
+GitHub Packages. The same Maven lifecycle builds, checks formatting, tests, and
+deploys the client from `client/pom.xml`. Maven reads the checked-out parent for the
+build and deploys the flattened client POM. The published package has no parent POM
+dependency. A client release publishes a Maven package; server releases are listed
+on the main repository's GitHub Releases page.
 
-```text
-repo
-```
+## Resolve a published version
 
-## 2. Configure Maven Credentials
-
-Create or update:
-
-```text
-C:\Users\TSIG\.m2\settings.xml
-```
-
-Use this template and replace `YOUR_GITHUB_USERNAME` and `YOUR_GITHUB_TOKEN`:
+Use a classic personal access token with `read:packages` and access to the package.
+Configure the following in `~/.m2/settings.xml` and make the account name and token
+available as environment variables. The `github` server ID matches the repository
+ID used for downloads and uploads.
 
 ```xml
-<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
-          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
-                              https://maven.apache.org/xsd/settings-1.0.0.xsd">
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
   <servers>
     <server>
       <id>github</id>
-      <username>YOUR_GITHUB_USERNAME</username>
-      <password>YOUR_GITHUB_TOKEN</password>
+      <username>${env.CANIS_PACKAGES_USERNAME}</username>
+      <password>${env.CANIS_PACKAGES_TOKEN}</password>
     </server>
   </servers>
-
   <profiles>
     <profile>
-      <id>github</id>
+      <id>canis-packages</id>
       <repositories>
         <repository>
           <id>github</id>
-          <name>GitHub metiago Apache Maven Packages</name>
           <url>https://maven.pkg.github.com/metiago/canis-client</url>
-          <snapshots>
-            <enabled>true</enabled>
-          </snapshots>
         </repository>
       </repositories>
     </profile>
   </profiles>
-
   <activeProfiles>
-    <activeProfile>github</activeProfile>
+    <activeProfile>canis-packages</activeProfile>
   </activeProfiles>
 </settings>
 ```
 
-The `<id>github</id>` entry must match the repository id in `client/pom.xml`.
-
-## 3. Update the Client Version
-
-Before publishing, bump the client version in:
-
-```text
-client/pom.xml
-```
-
-GitHub Packages will reject redeploying the same release version. Use a new version such as:
-
-```xml
-<version>1.0.8</version>
-```
-
-## 4. Run Tests
-
-Run the client tests before deploying:
-
-```powershell
-mvn -q -pl client test
-```
-
-## 5. Deploy
-
-Publish the client package:
-
-```powershell
-mvn -pl client deploy -DskipTests
-```
-
-After a successful deploy, verify the package on GitHub:
-
-```text
-https://github.com/metiago/canis-client/packages/2344030
-```
-
-## Common Failure
-
-If Maven returns `401 Unauthorized`, check that:
-
-- `C:\Users\TSIG\.m2\settings.xml` exists.
-- The `server` id is `github`.
-- The token is valid and has `write:packages`.
-- The GitHub user has permission to publish to `metiago/canis-client`.
+Select a published version that matches the server listed in the
+[compatibility guide](versioning.md). For the current development client, follow
+the [local build instructions](client-package.md#development-dependency).

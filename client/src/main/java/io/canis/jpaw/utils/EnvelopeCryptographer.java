@@ -9,13 +9,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
-import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.spec.MGF1ParameterSpec;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
-import java.util.Base64;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -27,7 +24,6 @@ import javax.crypto.spec.SecretKeySpec;
 public final class EnvelopeCryptographer {
 
     private static final String RSA_OAEP_TRANSFORMATION = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding";
-    private static final String RSA_ALGORITHM = "RSA";
     private static final String AES_ALGORITHM = "AES";
     private static final String AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding";
     private static final byte[] HYBRID_ENVELOPE_MAGIC = "CANISHYB1".getBytes(StandardCharsets.US_ASCII);
@@ -44,12 +40,6 @@ public final class EnvelopeCryptographer {
     @FunctionalInterface
     public interface DataKeyDecryptor {
         byte[] decrypt(byte[] encryptedDataKey) throws IOException;
-    }
-
-    public static PublicKey publicKeyFromString(String publicKey) throws GeneralSecurityException {
-        byte[] decodedKey = Base64.getDecoder().decode(publicKey);
-        X509EncodedKeySpec spec = new X509EncodedKeySpec(decodedKey);
-        return KeyFactory.getInstance(RSA_ALGORITHM).generatePublic(spec);
     }
 
     public static void encryptFile(File inputFile, File outputFile, PublicKey publicKey)

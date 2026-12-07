@@ -1,28 +1,32 @@
 project:
-  name: canis-kms
-  description: Key recovery for asynchronous encrypted file exchange
+  name: canis
+  description: Key management for asynchronous encrypted file exchange
   license: MIT
   authors:
     - Tiago Souza
   links:
-    homepage: https://github.com/metiago/canis-kms
+    homepage: https://github.com/metiago/canis
 
 release:
   github:
     owner: metiago
-    name: canis-kms
+    name: canis
     branch: master
     tagName: 'v{{projectVersion}}'
-    releaseName: 'CANIS-KMS {{projectVersion}}'
+    releaseName: 'CANIS v{{projectVersion}}'
     skipTag: true
     overwrite: false
     draft: false
-    makeLatest: false
+    makeLatest: legacy
     prerelease:
-      enabled: true
+      pattern: '.*-(alpha|beta|rc)\.[0-9]+'
+    changelog:
+      external: target/release/CHANGELOG.md
+
 files:
   artifacts:
-    - path: 'target/release/canis-kms-{{projectVersion}}-src.zip'
+    - path: 'target/release/canis-{{projectVersion}}-src.zip'
+    - path: 'target/release/canis-server-{{projectVersion}}.jar'
 
 checksum:
   algorithms:
