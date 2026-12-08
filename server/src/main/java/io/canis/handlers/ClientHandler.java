@@ -58,7 +58,8 @@ public class ClientHandler implements Runnable {
                 } catch (RuntimeException e) {
                     Command command = Command.parse(input);
                     boolean storageFailure = e instanceof IllegalStateException;
-                    logger.error("Client command failed: {}", storageFailure ? "storage_unavailable" : "internal_error");
+                    logger.error(
+                            "Client command failed: {}", storageFailure ? "storage_unavailable" : "internal_error");
                     AuditEvent.commandRejected(
                             serviceIdentity,
                             auditOperation(command),

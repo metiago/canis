@@ -405,7 +405,9 @@ public class ClientHandlerTest {
     @Test
     void storageFailureReturnsFixedResponseAndLogsOnlyCategory() throws Exception {
         KeyValueStore store = mock(KeyValueStore.class);
-        doThrow(new IllegalStateException("secret-marker /private/path")).when(store).ensureHealthy();
+        doThrow(new IllegalStateException("secret-marker /private/path"))
+                .when(store)
+                .ensureHealthy();
         Logger handlerLogger = (Logger) LoggerFactory.getLogger(ClientHandler.class);
         Logger auditLogger = (Logger) LoggerFactory.getLogger("io.canis.audit");
         ListAppender<ILoggingEvent> handlerAppender = new ListAppender<>();
