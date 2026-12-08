@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.canis.config.Environment;
 import io.canis.crypto.Cryptographer;
 import io.canis.jpaw.client.JpawClient;
+import io.canis.jpaw.utils.EnvelopeCryptographer;
 import io.canis.store.KeyValueStore;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -109,8 +110,11 @@ class ServerEndToEndTest {
 
             try (JpawClient client = new JpawClient(clientEnvironment)) {
                 assertEquals("OK", client.set("serviceA"));
-                client.encryptFile("serviceA", input.toFile(), encrypted.toFile());
-                client.decryptFile("serviceA", encrypted.toFile(), decrypted.toFile());
+                EnvelopeCryptographer.encryptFile(input.toFile(), encrypted.toFile(), client.get("serviceA"));
+                EnvelopeCryptographer.decryptFile(
+                        encrypted.toFile(),
+                        decrypted.toFile(),
+                        encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey));
             }
 
             assertEquals(original, Files.readString(decrypted, StandardCharsets.UTF_8));
@@ -153,12 +157,18 @@ class ServerEndToEndTest {
                     "localhost", waitForPort(secondServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
                 assertEquals(originalPublicKey, client.get("serviceA"));
-                client.decryptFile("serviceA", encrypted.toFile(), decrypted.toFile());
+                EnvelopeCryptographer.decryptFile(
+                        encrypted.toFile(),
+                        decrypted.toFile(),
+                        encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey));
                 assertEquals(original, Files.readString(decrypted, StandardCharsets.UTF_8));
                 assertTrue(client.delete("serviceA"));
                 assertThrows(
                         IOException.class,
-                        () -> client.decryptFile("serviceA", encrypted.toFile(), afterDelete.toFile()));
+                        () -> EnvelopeCryptographer.decryptFile(
+                                encrypted.toFile(),
+                                afterDelete.toFile(),
+                                encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey)));
                 assertFalse(Files.exists(afterDelete));
             }
         } finally {
@@ -174,7 +184,10 @@ class ServerEndToEndTest {
                 assertNull(client.get("serviceA"));
                 assertThrows(
                         IOException.class,
-                        () -> client.decryptFile("serviceA", encrypted.toFile(), afterDelete.toFile()));
+                        () -> EnvelopeCryptographer.decryptFile(
+                                encrypted.toFile(),
+                                afterDelete.toFile(),
+                                encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey)));
                 assertFalse(Files.exists(afterDelete));
             }
         } finally {
