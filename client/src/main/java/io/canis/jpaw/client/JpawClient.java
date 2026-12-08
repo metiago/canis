@@ -3,9 +3,7 @@ package io.canis.jpaw.client;
 import static io.canis.jpaw.utils.EnvironmentLoader.loadEnvironment;
 
 import io.canis.jpaw.pojo.Environment;
-import io.canis.jpaw.utils.EnvelopeCryptographer;
 import io.canis.jpaw.utils.Parser;
-import java.io.File;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -79,6 +77,9 @@ public class JpawClient implements Jpaw, AutoCloseable {
     @Override
     public byte[] decrypt(String key, byte[] encryptedData) throws IOException {
         String serviceName = ServiceNameValidator.requireValid(key);
+        if (encryptedData == null || encryptedData.length == 0) {
+            throw new IllegalArgumentException("Encrypted data must not be null or empty.");
+        }
         String encryptedBase64 = Base64.getEncoder().encodeToString(encryptedData);
         String command = String.format("|decrypt %s %s", serviceName, encryptedBase64);
         String response = Parser.parseString(this.socketClient.sendCommand(command));
@@ -87,30 +88,10 @@ public class JpawClient implements Jpaw, AutoCloseable {
             throw new IOException(response);
         }
 
-        return Base64.getDecoder().decode(response);
-    }
-
-    @Override
-    public void encryptFile(String key, File inputFile, File outputFile) throws IOException {
-        PublicKey publicKey = get(key);
-        if (publicKey == null) {
-            throw new IOException(KEY_NOT_FOUND);
-        }
         try {
-            EnvelopeCryptographer.encryptFile(inputFile, outputFile, publicKey);
-        } catch (GeneralSecurityException e) {
-            throw new IOException("Failed to encrypt file.", e);
-        }
-    }
-
-    @Override
-    public void decryptFile(String key, File inputFile, File outputFile) throws IOException {
-        String serviceName = ServiceNameValidator.requireValid(key);
-        try {
-            EnvelopeCryptographer.decryptFile(
-                    inputFile, outputFile, encryptedDataKey -> decrypt(serviceName, encryptedDataKey));
-        } catch (GeneralSecurityException e) {
-            throw new IOException("Failed to decrypt file.", e);
+            return Base64.getDecoder().decode(response);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Malformed decrypted payload response from server.", e);
         }
     }
 

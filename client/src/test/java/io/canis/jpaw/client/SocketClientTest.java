@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.canis.jpaw.config.TlsConfiguration;
+import io.canis.jpaw.utils.EnvelopeCryptographer;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -54,6 +55,36 @@ class SocketClientTest {
             thread.join(3000);
             if (failure.get() != null) {
                 throw new AssertionError("TLS test server failed", failure.get());
+            }
+        }
+    }
+
+    @Test
+    void sendsAuthenticationAndCommandsWithLfLineEndings() throws Exception {
+        try (var server = tls.server(true)) {
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            Thread thread = new Thread(() -> {
+                try (SSLSocket socket = (SSLSocket) server.accept()) {
+                    socket.setSoTimeout(3000);
+                    socket.startHandshake();
+                    var in = socket.getInputStream();
+                    var out = new DataOutputStream(socket.getOutputStream());
+                    assertEquals("|login admin:123", readLfLine(in));
+                    writeResponse(out, "Authentication successful");
+                    assertEquals("|health", readLfLine(in));
+                    writeResponse(out, "|s>OK");
+                } catch (Throwable e) {
+                    failure.set(e);
+                }
+            });
+            thread.start();
+            try (SocketClient client =
+                    new SocketClient("localhost", server.getLocalPort(), "admin", "123", tls.clientConfiguration())) {
+                assertEquals("|s>OK", client.sendCommand("|health"));
+            }
+            thread.join(3000);
+            if (failure.get() != null) {
+                throw new AssertionError("LF line ending test server failed", failure.get());
             }
         }
     }
@@ -107,8 +138,11 @@ class SocketClientTest {
             Files.writeString(plain, content, StandardCharsets.UTF_8);
             try (var client = new JpawClient(
                     new SocketClient("localhost", server.getLocalPort(), "admin", "123", tls.clientConfiguration()))) {
-                client.encryptFile("serviceA", plain.toFile(), encrypted.toFile());
-                client.decryptFile("serviceA", encrypted.toFile(), decrypted.toFile());
+                EnvelopeCryptographer.encryptFile(plain.toFile(), encrypted.toFile(), client.get("serviceA"));
+                EnvelopeCryptographer.decryptFile(
+                        encrypted.toFile(),
+                        decrypted.toFile(),
+                        encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey));
             }
             thread.join(3000);
             if (failure.get() != null) {
@@ -374,6 +408,21 @@ class SocketClientTest {
         out.writeInt(bytes.length);
         out.write(bytes);
         out.flush();
+    }
+
+    private String readLfLine(java.io.InputStream in) throws IOException {
+        var bytes = new java.io.ByteArrayOutputStream();
+        int value;
+        while ((value = in.read()) != -1 && value != '\n') {
+            if (value == '\r') {
+                throw new AssertionError("Unexpected CR in command line ending");
+            }
+            bytes.write(value);
+        }
+        if (value == -1) {
+            throw new IOException("Connection closed before command line ending.");
+        }
+        return bytes.toString(StandardCharsets.UTF_8);
     }
 
     private void serveFileWorkflow(

@@ -23,16 +23,12 @@ final class SocketClient implements AutoCloseable {
     private static final int MAX_COMMAND_CHARS = 1_048_576;
     private static final int MAX_RESPONSE_BYTES = 1_048_576;
 
-    private final String username;
-    private final String password;
     private final SSLSocket socket;
     private final PrintWriter out;
     private final DataInputStream dataInputStream;
 
     public SocketClient(String address, int port, String username, String password, TlsConfiguration tls)
             throws IOException {
-        this.username = username;
-        this.password = password;
         Socket transport = new Socket();
         SSLSocket connected = null;
         try {
@@ -46,9 +42,9 @@ final class SocketClient implements AutoCloseable {
             connected.setSSLParameters(parameters);
             connected.startHandshake();
             this.socket = connected;
-            this.out = new PrintWriter(socket.getOutputStream(), true);
+            this.out = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
             this.dataInputStream = new DataInputStream(socket.getInputStream());
-            this.auth();
+            this.auth(username, password);
         } catch (IOException | RuntimeException e) {
             if (connected != null) {
                 try {
@@ -71,14 +67,16 @@ final class SocketClient implements AutoCloseable {
         }
     }
 
-    private void auth() throws IOException {
+    private void auth(String username, String password) throws IOException {
         try {
 
-            String command = String.format("|login %s:%s", this.username, this.password);
+            String command = String.format("|login %s:%s", username, password);
             if (command.length() > MAX_COMMAND_CHARS) {
                 throw new IOException("Command exceeds maximum length.");
             }
-            out.println(command);
+            out.print(command);
+            out.print('\n');
+            out.flush();
 
             String response = readResponse();
             if (!"Authentication successful".equals(response)) {
@@ -102,7 +100,9 @@ final class SocketClient implements AutoCloseable {
             throw new IOException("Command exceeds maximum length.");
         }
 
-        out.println(command);
+        out.print(command);
+        out.print('\n');
+        out.flush();
         if (out.checkError()) {
             throw new IOException("Failed to send command to server.");
         }

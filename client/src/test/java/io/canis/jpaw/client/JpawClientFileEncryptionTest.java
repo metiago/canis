@@ -1,14 +1,13 @@
 package io.canis.jpaw.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.io.IOException;
+import io.canis.jpaw.utils.EnvelopeCryptographer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -70,8 +69,11 @@ class JpawClientFileEncryptionTest {
             return "|s>" + Base64.getEncoder().encodeToString(dataKey);
         });
 
-        client.encryptFile("serviceA", inputFile.toFile(), encryptedFile.toFile());
-        client.decryptFile("serviceA", encryptedFile.toFile(), decryptedFile.toFile());
+        EnvelopeCryptographer.encryptFile(inputFile.toFile(), encryptedFile.toFile(), client.get("serviceA"));
+        EnvelopeCryptographer.decryptFile(
+                encryptedFile.toFile(),
+                decryptedFile.toFile(),
+                encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey));
 
         assertEquals(originalContent, Files.readString(decryptedFile, StandardCharsets.UTF_8));
         verify(socketClient).sendCommand("|get serviceA");
@@ -79,16 +81,11 @@ class JpawClientFileEncryptionTest {
     }
 
     @Test
-    void testEncryptFileRejectsMissingKeyWithoutWritingOutput() throws Exception {
+    void testGetReturnsNullForMissingKey() throws Exception {
         JpawClient client = new JpawClient(socketClient);
-        Path input = Files.writeString(tempDir.resolve("input.txt"), "plaintext");
-        Path output = tempDir.resolve("encrypted.canis");
         when(socketClient.sendCommand("|get missing")).thenReturn("|s>ERROR: Key not found");
 
-        var error =
-                assertThrows(IOException.class, () -> client.encryptFile("missing", input.toFile(), output.toFile()));
-        assertEquals("ERROR: Key not found", error.getMessage());
-        assertFalse(Files.exists(output));
+        assertNull(client.get("missing"));
     }
 
     private KeyPair generateKeyPair() throws GeneralSecurityException {
