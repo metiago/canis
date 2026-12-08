@@ -159,6 +159,9 @@ public class Server {
             logger.error("CANIS database unavailable; stopping TLS listener");
             closeQuietly(socket);
             stop();
+        } catch (RuntimeException e) {
+            logger.error("Client connection failed: internal_error");
+            closeQuietly(socket);
         } finally {
             if (!store.isHealthy()) {
                 stop();
