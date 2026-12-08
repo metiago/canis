@@ -126,9 +126,15 @@ class JpawClientCommandValidationTest {
     }
 
     @Test
-    void decryptRejectsNullOrEmptyDataBeforeSending() {
+    void decryptRejectsNullDataBeforeSending() {
         JpawClient client = new JpawClient(socketClient);
         assertThrows(IllegalArgumentException.class, () -> client.decrypt("serviceA", null));
+        verifyNoInteractions(socketClient);
+    }
+
+    @Test
+    void decryptRejectsEmptyDataBeforeSending() {
+        JpawClient client = new JpawClient(socketClient);
         assertThrows(IllegalArgumentException.class, () -> client.decrypt("serviceA", new byte[0]));
         verifyNoInteractions(socketClient);
     }

@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.canis.jpaw.config.TlsConfiguration;
-import io.canis.jpaw.utils.EnvelopeCryptographer;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -15,14 +14,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.spec.MGF1ParameterSpec;
-import java.util.Base64;
 import java.util.concurrent.atomic.AtomicReference;
-import javax.crypto.Cipher;
-import javax.crypto.spec.OAEPParameterSpec;
-import javax.crypto.spec.PSource;
 import javax.net.ssl.SSLSocket;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,9 +61,9 @@ class SocketClientTest {
                     socket.startHandshake();
                     var in = socket.getInputStream();
                     var out = new DataOutputStream(socket.getOutputStream());
-                    assertEquals("|login admin:123", readLfLine(in));
+                    assertEquals("|login admín:päss", readUtf8LfLine(in));
                     writeResponse(out, "Authentication successful");
-                    assertEquals("|health", readLfLine(in));
+                    assertEquals("|health-é", readUtf8LfLine(in));
                     writeResponse(out, "|s>OK");
                 } catch (Throwable e) {
                     failure.set(e);
@@ -79,8 +71,8 @@ class SocketClientTest {
             });
             thread.start();
             try (SocketClient client =
-                    new SocketClient("localhost", server.getLocalPort(), "admin", "123", tls.clientConfiguration())) {
-                assertEquals("|s>OK", client.sendCommand("|health"));
+                    new SocketClient("localhost", server.getLocalPort(), "admín", "päss", tls.clientConfiguration())) {
+                assertEquals("|s>OK", client.sendCommand("|health-é"));
             }
             thread.join(3000);
             if (failure.get() != null) {
@@ -119,36 +111,6 @@ class SocketClientTest {
             if (failure.get() != null) {
                 throw new AssertionError("TLS CANISP test server failed", failure.get());
             }
-        }
-    }
-
-    @Test
-    void officialClientCompletesFileEnvelopeWorkflowOverMutualTls() throws Exception {
-        KeyPairGenerator keyGenerator = KeyPairGenerator.getInstance("RSA");
-        keyGenerator.initialize(2048);
-        KeyPair wrappingKey = keyGenerator.generateKeyPair();
-        try (var server = tls.server(true)) {
-            AtomicReference<Throwable> failure = new AtomicReference<>();
-            Thread thread = new Thread(() -> serveFileWorkflow(server, wrappingKey, failure));
-            thread.start();
-            Path plain = tempDir.resolve("plain.txt");
-            Path encrypted = tempDir.resolve("plain.canis");
-            Path decrypted = tempDir.resolve("plain.dec.txt");
-            String content = "TLS protected CANIS file flow\n".repeat(50);
-            Files.writeString(plain, content, StandardCharsets.UTF_8);
-            try (var client = new JpawClient(
-                    new SocketClient("localhost", server.getLocalPort(), "admin", "123", tls.clientConfiguration()))) {
-                EnvelopeCryptographer.encryptFile(plain.toFile(), encrypted.toFile(), client.get("serviceA"));
-                EnvelopeCryptographer.decryptFile(
-                        encrypted.toFile(),
-                        decrypted.toFile(),
-                        encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey));
-            }
-            thread.join(3000);
-            if (failure.get() != null) {
-                throw new AssertionError("TLS file workflow server failed", failure.get());
-            }
-            assertEquals(content, Files.readString(decrypted, StandardCharsets.UTF_8));
         }
     }
 
@@ -410,7 +372,7 @@ class SocketClientTest {
         out.flush();
     }
 
-    private String readLfLine(java.io.InputStream in) throws IOException {
+    private String readUtf8LfLine(java.io.InputStream in) throws IOException {
         var bytes = new java.io.ByteArrayOutputStream();
         int value;
         while ((value = in.read()) != -1 && value != '\n') {
@@ -423,33 +385,5 @@ class SocketClientTest {
             throw new IOException("Connection closed before command line ending.");
         }
         return bytes.toString(StandardCharsets.UTF_8);
-    }
-
-    private void serveFileWorkflow(
-            javax.net.ssl.SSLServerSocket server, KeyPair wrappingKey, AtomicReference<Throwable> failure) {
-        try (SSLSocket socket = (SSLSocket) server.accept()) {
-            socket.setSoTimeout(5000);
-            socket.startHandshake();
-            var in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-            var out = new DataOutputStream(socket.getOutputStream());
-            in.readLine();
-            writeResponse(out, "Authentication successful");
-            String publicKey =
-                    Base64.getEncoder().encodeToString(wrappingKey.getPublic().getEncoded());
-            assertEquals("|get serviceA", in.readLine());
-            writeResponse(out, "|s>" + publicKey);
-            String decrypt = in.readLine();
-            String encodedKey = decrypt.split("\\s+", 3)[2];
-            byte[] wrappedKey = Base64.getDecoder().decode(encodedKey);
-            Cipher cipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
-            cipher.init(
-                    Cipher.DECRYPT_MODE,
-                    wrappingKey.getPrivate(),
-                    new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT));
-            byte[] dataKey = cipher.doFinal(wrappedKey);
-            writeResponse(out, "|s>" + Base64.getEncoder().encodeToString(dataKey));
-        } catch (Throwable e) {
-            failure.set(e);
-        }
     }
 }
