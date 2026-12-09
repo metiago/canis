@@ -59,7 +59,7 @@ public final class LoginAuthenticator {
         var password = credentials.get().password();
 
         if (isCredentialValid(username, password)) {
-            logger.info("Authentication successful for username: {}", username);
+            logger.info("Authentication successful");
             AuditEvent.authenticationSucceeded(username, remoteAddress);
             sendResponse(out, "Authentication successful");
             return Optional.of(username);

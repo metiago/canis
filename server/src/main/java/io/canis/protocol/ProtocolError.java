@@ -7,7 +7,8 @@ public enum ProtocolError {
     INVALID_INPUT_FORMAT("INVALID_INPUT_FORMAT", "Invalid input format"),
     SERVICE_ALREADY_EXISTS("SERVICE_ALREADY_EXISTS", "Service already exists"),
     KEY_NOT_FOUND("KEY_NOT_FOUND", "Key not found"),
-    DECRYPTION_FAILED("DECRYPTION_FAILED", "Decryption failed");
+    DECRYPTION_FAILED("DECRYPTION_FAILED", "Decryption failed"),
+    SERVICE_UNAVAILABLE("SERVICE_UNAVAILABLE", "Service temporarily unavailable");
 
     private final String code;
     private final String message;

@@ -34,7 +34,7 @@ Absent optional fields are omitted. JSON string escaping applies to all string f
 | Key deleted | `key` / `del` / `success` | Required | Absent |
 | Decrypt succeeded | `decrypt` / `decrypt` / `success` | Required | Absent |
 | Decrypt failed | `decrypt` / `decrypt` / `failure` | Required once validated | `invalid_input_format`, `key_not_found`, `decryption_failed` |
-| Command rejected | `command_rejected` / known operation or `unknown` / `rejected` | Optional, only if validated | `request_too_large`, `unknown_command`, `invalid_service_name`, `service_already_exists`, `rate_limit_exceeded` |
+| Command rejected | `command_rejected` / known operation or `unknown` / `rejected` | Optional, only if validated | `request_too_large`, `unknown_command`, `invalid_service_name`, `service_already_exists`, `rate_limit_exceeded`, `internal_error`, `storage_unavailable` |
 
 Invalid service names never appear in `keyName`. Oversized requests have operation `unknown` because the command is not parsed. Rate-limited requests carry the parsed operation but omit `keyName`. A duplicate `set` rejection carries its validated key name. The current `del` command returns success even when no entry existed; its audit event records successful command processing, not proof that a key was present. `health` and `version` successes are not audited.
 
@@ -49,4 +49,4 @@ Invalid service names never appear in `keyName`. Oversized requests have operati
 
 Within schema version `1`, field names and value meanings stay stable. Readers should ignore unknown fields and treat absent optional fields as absent. New optional fields or fixed category values can be added within version `1`; removing or renaming fields, changing meanings, or making an optional field mandatory requires a new schema version and migration notes. A correlation ID, if supplied in a future flow, only groups records and offers no integrity guarantee.
 
-Audit events currently go to standard output as JSON lines. Deployments must collect them, set retention according to local policy, restrict read and write access to logs, and protect their storage and backups. Standard output can be lost if collection is unavailable. CANIS does not guarantee delivery or tamper evidence.
+Audit events currently go to standard output as JSON lines. Deployments must collect them, set retention according to local policy, restrict read and write access to logs, and protect their storage and backups. Standard output can be lost if collection is unavailable. CANIS does not guarantee delivery or tamper evidence. The new fixed failure categories do not alter existing fields or meanings; readers should treat these categories as bounded values and tolerate additions.

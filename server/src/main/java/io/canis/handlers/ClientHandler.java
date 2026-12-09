@@ -52,8 +52,23 @@ public class ClientHandler implements Runnable {
         try {
             String input;
             while ((input = readCommand()) != null) {
-                store.ensureHealthy();
-                executeCommand(input, out);
+                try {
+                    store.ensureHealthy();
+                    executeCommand(input, out);
+                } catch (RuntimeException e) {
+                    Command command = Command.parse(input);
+                    boolean storageFailure = e instanceof IllegalStateException;
+                    logger.error(
+                            "Client command failed: {}", storageFailure ? "storage_unavailable" : "internal_error");
+                    AuditEvent.commandRejected(
+                            serviceIdentity,
+                            auditOperation(command),
+                            null,
+                            socket.getRemoteSocketAddress(),
+                            storageFailure ? FailureCategory.STORAGE_UNAVAILABLE : FailureCategory.INTERNAL_ERROR);
+                    sendResponse(out, SERVICE_UNAVAILABLE.wireMessage());
+                    return;
+                }
             }
 
         } catch (IOException | NoSuchAlgorithmException e) {
@@ -171,7 +186,6 @@ public class ClientHandler implements Runnable {
     }
 
     private boolean add(String serviceName) throws NoSuchAlgorithmException {
-        logger.info("Adding new key with args: {}", serviceName);
         if (store.get(serviceName) != null) {
             return false;
         }
@@ -197,7 +211,6 @@ public class ClientHandler implements Runnable {
     }
 
     private void delete(String key) {
-        logger.info("Deleting by key: {}", key);
         store.delete(key);
     }
 
@@ -226,8 +239,6 @@ public class ClientHandler implements Runnable {
             return;
         }
 
-        logger.info("Service {} requested decrypt with key {}", serviceIdentity, key);
-
         try {
             byte[] encryptedData = Base64.getDecoder().decode(parts[1]);
             byte[] decryptedData = store.decrypt(key, encryptedData);
@@ -237,7 +248,7 @@ public class ClientHandler implements Runnable {
             AuditEvent.decryptFailed(serviceIdentity, key, remoteAddress, FailureCategory.KEY_NOT_FOUND);
             sendResponse(out, KEY_NOT_FOUND.wireMessage());
         } catch (Exception e) {
-            logger.error("Failed to decrypt payload for key {}", key);
+            logger.error("Decrypt operation failed: decryption_failed");
             AuditEvent.decryptFailed(serviceIdentity, key, remoteAddress, FailureCategory.DECRYPTION_FAILED);
             sendResponse(out, DECRYPTION_FAILED.wireMessage());
         }

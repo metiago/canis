@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.canis.config.Environment;
 import io.canis.jpaw.client.JpawClient;
+import io.canis.jpaw.utils.EnvelopeCryptographer;
 import io.canis.store.KeyValueStore;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -41,10 +42,8 @@ class ReviewerWorkflowTest {
                 assertEquals("OK", recipient.set("recipient"), "Recipient key should be created");
             }
             try (var sender = client(exchange.tls(), port, exchange.password())) {
-                sender.encryptFile(
-                        "recipient",
-                        files.input().toFile(),
-                        files.encryptedFile().toFile());
+                EnvelopeCryptographer.encryptFile(
+                        files.input().toFile(), files.encryptedFile().toFile(), sender.get("recipient"));
             }
 
             assertTrue(Files.exists(files.encryptedFile()), "Sender should place the encrypted file in shared storage");
@@ -53,10 +52,10 @@ class ReviewerWorkflowTest {
                     "Encrypted file should differ from the plaintext file");
 
             try (var recipient = client(exchange.tls(), port, exchange.password())) {
-                recipient.decryptFile(
-                        "recipient",
+                EnvelopeCryptographer.decryptFile(
                         files.encryptedFile().toFile(),
-                        files.output().toFile());
+                        files.output().toFile(),
+                        encryptedDataKey -> recipient.decrypt("recipient", encryptedDataKey));
             }
             assertArrayEquals(
                     files.plaintext(),

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -356,7 +357,7 @@ public class ClientHandlerTest {
             assertFalse(response.contains(encodedPrivateKey));
             assertTrue(handlerAppender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
-                    .anyMatch(message -> message.contains("Failed to decrypt payload")));
+                    .anyMatch(message -> message.contains("Decrypt operation failed: decryption_failed")));
             assertFalse(handlerAppender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
                     .anyMatch(message -> message.contains(encodedPrivateKey)));
@@ -398,6 +399,40 @@ public class ClientHandlerTest {
         } finally {
             auditLogger.detachAppender(appender);
             appender.stop();
+        }
+    }
+
+    @Test
+    void storageFailureReturnsFixedResponseAndLogsOnlyCategory() throws Exception {
+        KeyValueStore store = mock(KeyValueStore.class);
+        doThrow(new IllegalStateException("secret-marker /private/path"))
+                .when(store)
+                .ensureHealthy();
+        Logger handlerLogger = (Logger) LoggerFactory.getLogger(ClientHandler.class);
+        Logger auditLogger = (Logger) LoggerFactory.getLogger("io.canis.audit");
+        ListAppender<ILoggingEvent> handlerAppender = new ListAppender<>();
+        ListAppender<ILoggingEvent> auditAppender = new ListAppender<>();
+        handlerAppender.start();
+        auditAppender.start();
+        handlerLogger.addAppender(handlerAppender);
+        auditLogger.addAppender(auditAppender);
+        try {
+            String response = runCommand("|get serviceA", store);
+            assertEquals(stringResponse(ProtocolError.SERVICE_UNAVAILABLE), response);
+            assertFalse(response.contains("secret-marker"));
+            assertTrue(auditAppender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("\"failureCategory\":\"storage_unavailable\"")));
+            assertTrue(handlerAppender.list.stream().allMatch(event -> event.getThrowableProxy() == null));
+            assertTrue(java.util.stream.Stream.concat(
+                            handlerAppender.list.stream().map(ILoggingEvent::getFormattedMessage),
+                            auditAppender.list.stream().map(ILoggingEvent::getFormattedMessage))
+                    .noneMatch(message -> message.contains("secret-marker") || message.contains("/private/path")));
+        } finally {
+            handlerLogger.detachAppender(handlerAppender);
+            auditLogger.detachAppender(auditAppender);
+            handlerAppender.stop();
+            auditAppender.stop();
         }
     }
 

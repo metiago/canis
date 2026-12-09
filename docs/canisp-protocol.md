@@ -61,6 +61,8 @@ All commands require an authenticated session. Payloads shown below follow the 4
 * **Invalid or omitted service name (`|get`):** Returns `|s>ERROR: Invalid service name`.
 * **Duplicate service (`|set`):** Returns `|s>ERROR: Service already exists` and keeps the original key.
 * **Decryption errors (`|decrypt`):** Returns `|s>ERROR: Invalid input format` or `|s>ERROR: Decryption failed`.
+* **Storage or unexpected command failure:** Returns `|s>ERROR: Service temporarily unavailable`. The connection is closed after this response; retry only after checking service health.
+* **Error disclosure:** Responses contain fixed messages and never include exception text, stack traces, paths, credentials, key material, or payload contents. For CANISP/1 compatibility, this response is additive; existing error responses are unchanged.
 
 ---
 
@@ -75,4 +77,8 @@ All commands require an authenticated session. Payloads shown below follow the 4
 * Breaking wire changes are permitted under `CANISP/1` during pre-production development. Use client and server revisions that have been tested together.
 * The first production-ready release establishes the protocol compatibility baseline. From that release onward, backward compatibility is guaranteed within a protocol version, and incompatible changes require a new CANISP version. Encrypted file and database format identifiers are versioned independently. See the [versioning policy](versioning.md).
 * **Audit Logs (`io.canis.audit`):** Emits versioned JSON lines for authentication, key operations, decryption outcomes, and rejected commands. See the [audit event schema](audit-schema.md) for fields, event matrix, examples, compatibility, and operator responsibilities.
-* **Log Exclusions & Limits:** Passwords, raw login lines, private keys, and payloads are never logged. Optional correlation IDs do not provide tamper evidence.
+* **Log Exclusions & Limits:** Passwords, raw login lines, submitted usernames on failed authentication, private keys, payloads, raw paths, and exception messages are never logged by CANIS failure handling. Error records use fixed categories such as `storage_unavailable`, `internal_error`, and `decryption_failed`. Optional correlation IDs do not provide tamper evidence.
+
+## Troubleshooting Failures
+
+Use the fixed audit `failureCategory` and server log category to choose an operational check. `storage_unavailable` indicates the encrypted database could not be verified or accessed; inspect database availability and follow the [operational recovery runbook](operational-recovery.md). `internal_error` indicates an unexpected command failure; check service health and application logs around the event. Authentication and input categories indicate rejected client requests. CANIS intentionally omits exception details and filesystem paths from these records; operators should verify configured paths and permissions locally without copying secrets into logs or support tickets.

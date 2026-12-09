@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.EOFException;
-import java.io.File;
 import java.io.IOException;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
@@ -127,6 +126,30 @@ class JpawClientCommandValidationTest {
     }
 
     @Test
+    void decryptRejectsNullDataBeforeSending() {
+        JpawClient client = new JpawClient(socketClient);
+        assertThrows(IllegalArgumentException.class, () -> client.decrypt("serviceA", null));
+        verifyNoInteractions(socketClient);
+    }
+
+    @Test
+    void decryptRejectsEmptyDataBeforeSending() {
+        JpawClient client = new JpawClient(socketClient);
+        assertThrows(IllegalArgumentException.class, () -> client.decrypt("serviceA", new byte[0]));
+        verifyNoInteractions(socketClient);
+    }
+
+    @Test
+    void decryptWrapsMalformedBase64Response() throws Exception {
+        JpawClient client = new JpawClient(socketClient);
+        when(socketClient.sendCommand(org.mockito.ArgumentMatchers.startsWith("|decrypt serviceA ")))
+                .thenReturn("|s>!bad-base64");
+
+        var error = assertThrows(IOException.class, () -> client.decrypt("serviceA", new byte[] {1}));
+        assertEquals("Malformed decrypted payload response from server.", error.getMessage());
+    }
+
+    @Test
     void testKeyCommandsRejectInvalidServiceNamesBeforeSending() {
         JpawClient client = new JpawClient(socketClient);
         String[] invalidNames = {
@@ -137,10 +160,6 @@ class JpawClientCommandValidationTest {
             assertRejectsInvalidServiceName(() -> client.set(serviceName));
             assertRejectsInvalidServiceName(() -> client.get(serviceName));
             assertRejectsInvalidServiceName(() -> client.decrypt(serviceName, new byte[] {1, 2, 3}));
-            assertRejectsInvalidServiceName(
-                    () -> client.encryptFile(serviceName, new File("input.txt"), new File("encrypted.dat")));
-            assertRejectsInvalidServiceName(
-                    () -> client.decryptFile(serviceName, new File("encrypted.dat"), new File("output.txt")));
             assertRejectsInvalidServiceName(() -> client.delete(serviceName));
         }
 

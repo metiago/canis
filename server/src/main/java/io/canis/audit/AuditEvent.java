@@ -77,7 +77,9 @@ public record AuditEvent(
         KEY_NOT_FOUND("key_not_found"),
         INVALID_INPUT_FORMAT("invalid_input_format"),
         DECRYPTION_FAILED("decryption_failed"),
-        RATE_LIMIT_EXCEEDED("rate_limit_exceeded");
+        RATE_LIMIT_EXCEEDED("rate_limit_exceeded"),
+        INTERNAL_ERROR("internal_error"),
+        STORAGE_UNAVAILABLE("storage_unavailable");
         private final String value;
 
         FailureCategory(String value) {

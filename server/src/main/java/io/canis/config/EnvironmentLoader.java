@@ -45,11 +45,11 @@ public final class EnvironmentLoader {
         try {
             int port = Integer.parseInt(portEnv);
             if (port < 1 || port > 65535) {
-                throw new IllegalStateException("Invalid port number: " + port + ". Port must be between 1 and 65535.");
+                throw new IllegalStateException("Invalid port number; expected a value between 1 and 65535.");
             }
             return port;
         } catch (NumberFormatException e) {
-            throw new IllegalStateException("Invalid port number: " + portEnv, e);
+            throw new IllegalStateException("Invalid port number; expected a numeric value.");
         }
     }
 }
