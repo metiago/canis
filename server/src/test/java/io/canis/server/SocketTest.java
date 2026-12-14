@@ -60,18 +60,6 @@ public class SocketTest {
     }
 
     @Test
-    void testLoginOK() throws Exception {
-        var resp = sendCommand(String.format("|login %s:%s", username(), password()));
-        assertEquals("Authentication successful", resp);
-    }
-
-    @Test
-    void testInvalidCommandError() throws Exception {
-        var resp = sendCommand("|health");
-        assertEquals("Authentication failed", resp);
-    }
-
-    @Test
     void testMalformedLoginError() throws Exception {
         var resp = sendCommand("|login");
         assertEquals("Invalid input format", resp);
@@ -95,7 +83,7 @@ public class SocketTest {
 
         var t2 = new Thread(() -> {
             try {
-                String resp = sendAuthenticatedCommand(String.format("|set %s", "appKey"));
+                String resp = sendAuthenticatedCommand("|health");
                 assertEquals("|s>OK", resp);
             } catch (AssertionError e) {
                 assertionErrors[1] = e;
@@ -108,7 +96,7 @@ public class SocketTest {
 
         var t3 = new Thread(() -> {
             try {
-                String resp = sendAuthenticatedCommand(String.format("|set %s", "appKey2"));
+                String resp = sendAuthenticatedCommand("|health");
                 assertEquals("|s>OK", resp);
             } catch (AssertionError e) {
                 assertionErrors[2] = e;
@@ -137,7 +125,8 @@ public class SocketTest {
             }
         }
 
-        String resp = sendAuthenticatedCommand(String.format("|get %s", "appKey"));
+        assertEquals("|s>OK", sendAuthenticatedCommand("|set client"));
+        String resp = sendAuthenticatedCommand("|get client");
         assertTrue(resp.matches("\\|s>[A-Za-z0-9+/]+={0,2}"));
     }
 

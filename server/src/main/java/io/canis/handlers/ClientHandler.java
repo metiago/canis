@@ -150,29 +150,26 @@ public class ClientHandler implements Runnable {
         writeBytes(out, "|s>" + payload);
     }
 
-    private boolean validateServiceName(String serviceName, Operation operation, DataOutputStream out)
+    private boolean rejectIfInvalidServiceName(String serviceName, Operation operation, DataOutputStream out)
             throws IOException {
         if (ServiceNameValidator.isValid(serviceName)) {
-            return true;
+            return false;
         }
 
-        logger.warn("Invalid service name received from IP {}", this.socket.getRemoteSocketAddress());
+        SocketAddress remoteAddress = this.socket.getRemoteSocketAddress();
+        logger.warn("Invalid service name received from IP {}", remoteAddress);
         AuditEvent.commandRejected(
-                serviceIdentity,
-                operation,
-                null,
-                this.socket.getRemoteSocketAddress(),
-                FailureCategory.INVALID_SERVICE_NAME);
+                serviceIdentity, operation, null, remoteAddress, FailureCategory.INVALID_SERVICE_NAME);
         sendResponse(out, INVALID_SERVICE_NAME.wireMessage());
-        return false;
+        return true;
     }
 
     private void handleAdd(String serviceName, DataOutputStream out, SocketAddress remoteAddress)
             throws IOException, NoSuchAlgorithmException {
         logger.info("Adding key for IP {}", remoteAddress);
 
-        if (!validateServiceName(serviceName, Operation.SET, out)
-                || !authorizeOwner(serviceName, Operation.SET, out, remoteAddress)) {
+        if (rejectIfInvalidServiceName(serviceName, Operation.SET, out)
+                || rejectIfUnauthorized(serviceName, Operation.SET, out, remoteAddress)) {
             return;
         }
 
@@ -197,7 +194,7 @@ public class ClientHandler implements Runnable {
     private void handleGet(String serviceName, DataOutputStream out, SocketAddress remoteAddress) throws IOException {
         logger.info("Getting public key for IP {}", remoteAddress);
 
-        if (!validateServiceName(serviceName, Operation.GET, out)) {
+        if (rejectIfInvalidServiceName(serviceName, Operation.GET, out)) {
             return;
         }
 
@@ -220,8 +217,8 @@ public class ClientHandler implements Runnable {
             throws IOException {
         logger.info("Deleting key for IP {}", remoteAddress);
 
-        if (!validateServiceName(serviceName, Operation.DELETE, out)
-                || !authorizeOwner(serviceName, Operation.DELETE, out, remoteAddress)) {
+        if (rejectIfInvalidServiceName(serviceName, Operation.DELETE, out)
+                || rejectIfUnauthorized(serviceName, Operation.DELETE, out, remoteAddress)) {
             return;
         }
 
@@ -230,18 +227,17 @@ public class ClientHandler implements Runnable {
         sendResponse(out, OK_COMMAND);
     }
 
-    private boolean authorizeOwner(
+    private boolean rejectIfUnauthorized(
             String serviceName, Operation operation, DataOutputStream out, SocketAddress remoteAddress)
             throws IOException {
         if (!serviceName.equals(serviceIdentity)) {
             AuditEvent.commandRejected(
                     serviceIdentity, operation, serviceName, remoteAddress, FailureCategory.UNAUTHORIZED);
             sendResponse(out, UNAUTHORIZED.wireMessage());
-            return false;
+            return true;
         }
-        return true;
+        return false;
     }
-
 
     private void handleDecrypt(String args, DataOutputStream out, SocketAddress remoteAddress) throws IOException {
         logger.info("Decrypting payload for IP {}", remoteAddress);
@@ -253,8 +249,8 @@ public class ClientHandler implements Runnable {
         }
 
         String serviceName = parts[0];
-        if (!validateServiceName(serviceName, Operation.DECRYPT, out)
-                || !authorizeOwner(serviceName, Operation.DECRYPT, out, remoteAddress)) {
+        if (rejectIfInvalidServiceName(serviceName, Operation.DECRYPT, out)
+                || rejectIfUnauthorized(serviceName, Operation.DECRYPT, out, remoteAddress)) {
             return;
         }
 

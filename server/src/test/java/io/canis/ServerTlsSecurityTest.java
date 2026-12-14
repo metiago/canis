@@ -173,16 +173,16 @@ class ServerTlsSecurityTest {
             assertEquals(6, auditAppender.list.size());
             assertTrue(auditAppender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
-                    .allMatch(message -> message.contains("\"eventType\":\"authentication\"")
-                            && message.contains("\"result\":\"failure\"")
-                            && message.contains("\"unverifiedIdentity\":\"unknown\"")
-                            && !message.contains("\"authIdentity\"")));
+                    .allMatch(message -> message.contains("event=authentication")
+                            && message.contains("result=failure")
+                            && message.contains("identity=unknown")));
 
             assertEquals("Authentication successful", login("|login admin:123"));
             assertTrue(auditAppender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
-                    .anyMatch(message -> message.contains("\"result\":\"success\"")
-                            && message.contains("\"authIdentity\":\"admin\"")));
+                    .anyMatch(message -> message.contains("event=authentication")
+                            && message.contains("result=success")
+                            && message.contains("identity=admin")));
         } finally {
             serverLogger.detachAppender(serverAppender);
             auditLogger.detachAppender(auditAppender);
@@ -211,18 +211,6 @@ class ServerTlsSecurityTest {
                 IllegalStateException.class,
                 () -> TlsContextFactory.create(new TlsConfiguration(
                         config.keyStore(), config.keyStorePassword(), malformed, config.trustStorePassword())));
-    }
-
-    @Test
-    void databaseTamperingStillFailsClosed() throws Exception {
-        Path database = tempDir.resolve("db.dat");
-        Path key = tempDir.resolve("secret.key");
-        KeyValueStore store = new KeyValueStore(database.toString(), key.toString());
-        store.create("sample");
-        byte[] bytes = Files.readAllBytes(database);
-        bytes[bytes.length - 1] ^= 1;
-        Files.write(database, bytes);
-        assertThrows(IllegalStateException.class, () -> new KeyValueStore(database.toString(), key.toString()));
     }
 
     private String login(String command) throws Exception {

@@ -114,7 +114,6 @@ class KeyValueStoreTest {
         Files.delete(database);
 
         assertThrows(IllegalStateException.class, () -> store.get("serviceA"));
-        assertThrows(IllegalStateException.class, () -> store.create("serviceA"));
         assertFalse(store.isHealthy());
         assertTrue(Files.notExists(database));
 

@@ -9,48 +9,52 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.util.Optional;
+import java.util.stream.Stream;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 import javax.security.auth.x500.X500Principal;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class LoginAuthenticatorTest {
     private final LoginAuthenticator authenticator = new LoginAuthenticator("user", "secret");
 
-    @Test
-    void authenticatesAndReturnsCertificateCn() throws Exception {
-        assertAuthentication("|login user:secret\n", "CN=app-a", Optional.of("app-a"), "Authentication successful");
+    static Stream<Arguments> authenticationCases() {
+        String validLogin = "|login user:secret\n";
+        return Stream.of(
+                Arguments.of(
+                        "valid credentials and certificate CN",
+                        validLogin,
+                        "CN=app-a",
+                        Optional.of("app-a"),
+                        "Authentication successful"),
+                Arguments.of(
+                        "certificate without CN", validLogin, "O=example", Optional.empty(), "Authentication failed"),
+                Arguments.of("empty certificate CN", validLogin, "CN=", Optional.empty(), "Authentication failed"),
+                Arguments.of(
+                        "invalid certificate CN", validLogin, "CN=app a", Optional.empty(), "Authentication failed"),
+                Arguments.of(
+                        "wrong credentials",
+                        "|login user:wrong\n",
+                        "CN=app-a",
+                        Optional.empty(),
+                        "Authentication failed"),
+                Arguments.of("missing login", "|health\n", "CN=app-a", Optional.empty(), "Authentication failed"),
+                Arguments.of(
+                        "oversized login",
+                        "|login " + "x".repeat(BoundedLineReader.MAX_LINE_CHARS) + "\n",
+                        "CN=app-a",
+                        Optional.empty(),
+                        "Request too large"));
     }
 
-    @Test
-    void rejectsCertificateWithoutCn() throws Exception {
-        assertAuthentication("|login user:secret\n", "O=example", Optional.empty(), "Authentication failed");
-    }
-
-    @Test
-    void rejectsEmptyCertificateCn() throws Exception {
-        assertAuthentication("|login user:secret\n", "CN=", Optional.empty(), "Authentication failed");
-    }
-
-    @Test
-    void rejectsInvalidCertificateCn() throws Exception {
-        assertAuthentication("|login user:secret\n", "CN=app a", Optional.empty(), "Authentication failed");
-    }
-
-    @Test
-    void rejectsWrongCredentials() throws Exception {
-        assertAuthentication("|login user:wrong\n", "CN=app-a", Optional.empty(), "Authentication failed");
-    }
-
-    @Test
-    void rejectsMissingLogin() throws Exception {
-        assertAuthentication("|health\n", "CN=app-a", Optional.empty(), "Authentication failed");
-    }
-
-    @Test
-    void rejectsOversizedLogin() throws Exception {
-        String input = "|login " + "x".repeat(BoundedLineReader.MAX_LINE_CHARS) + "\n";
-        assertAuthentication(input, "CN=app-a", Optional.empty(), "Request too large");
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("authenticationCases")
+    void authenticatesOnlyValidLoginWithValidCertificateCn(
+            String description, String input, String subject, Optional<String> expected, String response)
+            throws Exception {
+        assertAuthentication(input, subject, expected, response);
     }
 
     private void assertAuthentication(String input, String subject, Optional<String> expected, String response)
