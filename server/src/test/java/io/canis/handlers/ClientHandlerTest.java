@@ -122,7 +122,7 @@ public class ClientHandlerTest {
                 new BufferedReader(new StringReader(command)),
                 new DataOutputStream(response),
                 store,
-                "serviceB");
+                "serviceA");
 
         try {
             handler.run();
@@ -184,6 +184,61 @@ public class ClientHandlerTest {
             auditLogger.detachAppender(appender);
             appender.stop();
         }
+    }
+
+    @Test
+    void otherClientCanGetPublicKeyButCannotMutateOrDecryptIt() throws Exception {
+        KeyValueStore store = mock(KeyValueStore.class);
+        String publicKey = Base64.getEncoder().encodeToString(KeyPairGenerator.getInstance("RSA")
+                .generateKeyPair().getPublic().getEncoded());
+        when(store.get("app-a")).thenReturn(new Entry("app-a", publicKey));
+
+        assertEquals("|s>" + publicKey, runCommand("|get app-a", store, "app-b"));
+        verify(store).get("app-a");
+
+        Logger auditLogger = (Logger) LoggerFactory.getLogger("io.canis.audit");
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        auditLogger.addAppender(appender);
+        try {
+            for (String command : new String[] {"|set app-a", "|decrypt app-a YWJj", "|del app-a"}) {
+                assertEquals(stringResponse(ProtocolError.UNAUTHORIZED), runCommand(command, store, "app-b"));
+            }
+            long rejected = appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .filter(message -> message.contains("\"eventType\":\"command_rejected\"")
+                            && message.contains("\"authIdentity\":\"app-b\"")
+                            && message.contains("\"keyName\":\"app-a\"")
+                            && message.contains("\"failureCategory\":\"unauthorized\""))
+                    .count();
+            assertEquals(3, rejected);
+        } finally {
+            auditLogger.detachAppender(appender);
+            appender.stop();
+        }
+        verify(store, never()).create("app-a");
+        verify(store, never()).decrypt(org.mockito.ArgumentMatchers.eq("app-a"), org.mockito.ArgumentMatchers.any());
+        verify(store, never()).delete("app-a");
+    }
+
+    @Test
+    void ownerCanSetGetDecryptAndDeleteOwnKey() throws Exception {
+        KeyValueStore store = mock(KeyValueStore.class);
+        String publicKey = Base64.getEncoder().encodeToString(KeyPairGenerator.getInstance("RSA")
+                .generateKeyPair().getPublic().getEncoded());
+        when(store.get("app-a")).thenReturn(null, new Entry("app-a", publicKey));
+        when(store.create("app-a")).thenReturn(true);
+        when(store.decrypt(org.mockito.ArgumentMatchers.eq("app-a"), org.mockito.ArgumentMatchers.any()))
+                .thenReturn("plain".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals("|s>OK", runCommand("|set app-a", store, "app-a"));
+        assertEquals("|s>" + publicKey, runCommand("|get app-a", store, "app-a"));
+        assertEquals("|s>" + Base64.getEncoder().encodeToString("plain".getBytes(StandardCharsets.UTF_8)),
+                runCommand("|decrypt app-a YWJj", store, "app-a"));
+        assertEquals("|s>OK", runCommand("|del app-a", store, "app-a"));
+        verify(store).create("app-a");
+        verify(store).decrypt(org.mockito.ArgumentMatchers.eq("app-a"), org.mockito.ArgumentMatchers.any());
+        verify(store).delete("app-a");
     }
 
     @Test
@@ -467,6 +522,10 @@ public class ClientHandlerTest {
     }
 
     private String runCommand(String command, KeyValueStore store) throws Exception {
+        return runCommand(command, store, "app-a");
+    }
+
+    private String runCommand(String command, KeyValueStore store, String identity) throws Exception {
         Socket socket = mock(Socket.class);
         when(socket.getRemoteSocketAddress())
                 .thenReturn(new InetSocketAddress("127.0.1." + NEXT_CLIENT_IP.getAndIncrement(), 3307));
@@ -477,7 +536,7 @@ public class ClientHandlerTest {
                 new BufferedReader(new StringReader(command)),
                 new DataOutputStream(response),
                 store,
-                "test-service");
+                identity);
 
         handler.run();
 

@@ -117,7 +117,7 @@ public class ClientHandler implements Runnable {
             case Command.Health() -> healthCheck(out, remoteAddress);
             case Command.Add(var serviceName) -> handleAdd(serviceName, out, remoteAddress);
             case Command.Get(var serviceName) -> handleGet(serviceName, out, remoteAddress);
-            case Command.Decrypt(var payload) -> decrypt(payload, out, remoteAddress);
+            case Command.Decrypt(var payload) -> handleDecrypt(payload, out, remoteAddress);
             case Command.Delete(var serviceName) -> handleDelete(serviceName, out, remoteAddress);
             case Command.Unknown() -> invalidCommand(out, remoteAddress);
         }
@@ -171,9 +171,11 @@ public class ClientHandler implements Runnable {
             throws IOException, NoSuchAlgorithmException {
         logger.info("Adding key for IP {}", remoteAddress);
 
-        if (!validateServiceName(serviceName, Operation.SET, out)) {
+        if (!validateServiceName(serviceName, Operation.SET, out)
+                || !authorizeOwner(serviceName, Operation.SET, out, remoteAddress)) {
             return;
         }
+
         if (!add(serviceName)) {
             AuditEvent.commandRejected(
                     serviceIdentity, Operation.SET, serviceName, remoteAddress, FailureCategory.SERVICE_ALREADY_EXISTS);
@@ -217,15 +219,31 @@ public class ClientHandler implements Runnable {
     private void handleDelete(String serviceName, DataOutputStream out, SocketAddress remoteAddress)
             throws IOException {
         logger.info("Deleting key for IP {}", remoteAddress);
-        if (!validateServiceName(serviceName, Operation.DELETE, out)) {
+
+        if (!validateServiceName(serviceName, Operation.DELETE, out)
+                || !authorizeOwner(serviceName, Operation.DELETE, out, remoteAddress)) {
             return;
         }
+
         delete(serviceName);
         AuditEvent.keyDeleted(serviceIdentity, serviceName, remoteAddress);
         sendResponse(out, OK_COMMAND);
     }
 
-    private void decrypt(String args, DataOutputStream out, SocketAddress remoteAddress) throws IOException {
+    private boolean authorizeOwner(
+            String serviceName, Operation operation, DataOutputStream out, SocketAddress remoteAddress)
+            throws IOException {
+        if (!serviceName.equals(serviceIdentity)) {
+            AuditEvent.commandRejected(
+                    serviceIdentity, operation, serviceName, remoteAddress, FailureCategory.UNAUTHORIZED);
+            sendResponse(out, UNAUTHORIZED.wireMessage());
+            return false;
+        }
+        return true;
+    }
+
+
+    private void handleDecrypt(String args, DataOutputStream out, SocketAddress remoteAddress) throws IOException {
         logger.info("Decrypting payload for IP {}", remoteAddress);
         String[] parts = args.split("\\s+");
         if (parts.length != 2) {
@@ -234,22 +252,23 @@ public class ClientHandler implements Runnable {
             return;
         }
 
-        String key = parts[0];
-        if (!validateServiceName(key, Operation.DECRYPT, out)) {
+        String serviceName = parts[0];
+        if (!validateServiceName(serviceName, Operation.DECRYPT, out)
+                || !authorizeOwner(serviceName, Operation.DECRYPT, out, remoteAddress)) {
             return;
         }
 
         try {
             byte[] encryptedData = Base64.getDecoder().decode(parts[1]);
-            byte[] decryptedData = store.decrypt(key, encryptedData);
-            AuditEvent.decryptSucceeded(serviceIdentity, key, remoteAddress);
+            byte[] decryptedData = store.decrypt(serviceName, encryptedData);
+            AuditEvent.decryptSucceeded(serviceIdentity, serviceName, remoteAddress);
             sendResponse(out, Base64.getEncoder().encodeToString(decryptedData));
         } catch (NoSuchElementException e) {
-            AuditEvent.decryptFailed(serviceIdentity, key, remoteAddress, FailureCategory.KEY_NOT_FOUND);
+            AuditEvent.decryptFailed(serviceIdentity, serviceName, remoteAddress, FailureCategory.KEY_NOT_FOUND);
             sendResponse(out, KEY_NOT_FOUND.wireMessage());
         } catch (Exception e) {
             logger.error("Decrypt operation failed: decryption_failed");
-            AuditEvent.decryptFailed(serviceIdentity, key, remoteAddress, FailureCategory.DECRYPTION_FAILED);
+            AuditEvent.decryptFailed(serviceIdentity, serviceName, remoteAddress, FailureCategory.DECRYPTION_FAILED);
             sendResponse(out, DECRYPTION_FAILED.wireMessage());
         }
     }

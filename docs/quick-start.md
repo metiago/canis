@@ -59,7 +59,7 @@ keytool -genkeypair -alias canis-server -keyalg RSA -keysize 2048 -validity 365 
   -storepass "$CANIS_DEV_TLS_PASSWORD" -keypass "$CANIS_DEV_TLS_PASSWORD" -noprompt
 
 keytool -genkeypair -alias canis-client -keyalg RSA -keysize 2048 -validity 365 \
-  -dname 'CN=canis-local-client' \
+  -dname 'CN=quick-start-1' \
   -keystore "$HOME/.canis-dev/client-identity.p12" -storetype PKCS12 \
   -storepass "$CANIS_DEV_TLS_PASSWORD" -keypass "$CANIS_DEV_TLS_PASSWORD" -noprompt
 
@@ -156,6 +156,8 @@ set quick-start-1
 get quick-start-1
 exit
 ```
+
+The client certificate CN is `quick-start-1`, so `set quick-start-1` matches its key ownership identity. For other names, the `set <serviceName>` value must exactly match the client certificate CN; certificate CNs must follow CANIS service-name rules.
 
 Expected results are `OK` for health and set, `CANISP/1` for version, and a Base64 public key
 for get. Choose a different valid service name, such as `quick-start-2`, if you repeat the set

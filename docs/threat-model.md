@@ -12,7 +12,7 @@ Its controls are designed to:
 - Block unauthorized access from non-privileged users and apps.
 - Fail closed if required key material cannot be trusted.
 
-*Note: These goals do not provide isolation between admitted CANIS clients.*
+Authenticated clients have isolated key ownership for key creation, decryption, and deletion. Public-key lookup remains shared across authenticated clients.
 
 ## Trusted Computing Base (TCB)
 
@@ -22,7 +22,7 @@ CANIS trusts the host OS, infrastructure administrators, deployment automation, 
 - Run on a managed host within a private corporate network.
 - Use a dedicated service account and restricted access controls for keys, the database, and backups.
 - Keep all parent directories of the master key and database under trusted administrative control.
-- Admit only applications trusted to share the same key namespace.
+- Admit only applications with client certificates whose Common Name (CN) is a valid service name under `ServiceNameValidator` rules.
 
 ## Out-of-Scope Threats
 
@@ -30,21 +30,20 @@ CANIS does not protect against:
 - Compromised OS, deployment pipelines, or root/Administrator access.
 - Memory extraction attacks (no HSM-level isolation).
 - Multi-tenant or zero-trust environments.
-- Compromised clients using valid credentials to access keys in the shared namespace.
+- Compromised clients using valid credentials to misuse keys owned by their certificate CN. A compromised client can still retrieve any stored public key for encryption workflows.
 
 ## Trust Boundaries
 
 - **Server & Storage:** Located inside the TCB. Anyone who obtains both the `CANISDB1` database and the master-key file can recover all stored private keys. Store and back them up under separate access controls.
 - **Network:** Requires TLS 1.3 with mutual certificate validation (client and server) before processing the internal CANISP protocol. Restrict network access via corporate firewall/network rules.
-- **Applications:** Clients authenticate after the TLS handshake. All authenticated clients share access to all stored keys. Use the official `client` Maven artifact rather than calling CANISP directly.
+- **Applications:** Clients authenticate with username/password after the mutual TLS handshake. The CN from the verified client certificate becomes the session `serviceIdentity`. Use the official `client` Maven artifact rather than calling CANISP directly.
 - **Shared Filesystems:** Safe on untrusted storage as long as file envelopes remain encrypted at rest.
 
 ## Client Admission & Access Control
 
-CANIS uses a **shared trust domain**. Valid TLS certificates and credentials grant access to the service, not to specific keys.
-- Service names are identifiers, not security boundaries.
-- Any admitted client can read public keys, decrypt payloads, or delete **any** stored key.
-- If applications require isolated key permissions, deploy separate CANIS instances.
+CANIS binds each authenticated session to the Common Name (CN) in its verified client TLS certificate. The CN must pass `ServiceNameValidator` rules. For `|set`, `|decrypt`, and `|del`, the requested `serviceName` must exactly equal that CN; otherwise CANIS rejects the command with `UNAUTHORIZED`.
+
+Authenticated clients may use `|get <serviceName>` to retrieve any service's public key. This shared lookup supports asymmetric encryption workflows where one application encrypts a file key for another service. It does not grant permission to create, decrypt, or delete that service's key. Key ownership uses exact name matching and does not change the `KeyValueStore` or `db.dat` schema.
 
 ## Client Commands
 
@@ -53,7 +52,7 @@ CANIS uses a **shared trust domain**. Valid TLS certificates and credentials gra
 - `|decrypt serviceName payload`: Decrypts a payload (e.g., a file key) using the server-side private key. Never exposes the private key.
 - `|del serviceName`: Deletes the active key.
 
-**Key Rotation & Deletion:** To rotate a key, create a new service name, re-encrypt active envelopes, and delete the old key. Deleting a key does not purge it from JVM memory, backups, snapshots, or disk history.
+**Key Rotation & Deletion:** Because key names are strictly bound to the client certificate's Common Name (CN), rotating a key requires either issuing a new client certificate with a new CN (creating the new key, re-encrypting active envelopes, and deleting the old key with the previous certificate) or performing an in-place replacement during a maintenance window (decrypting active envelopes, running `|del` and `|set` under the same CN, and re-encrypting the envelopes). Deleting a key does not purge it from JVM memory, backups, snapshots, or disk history.
 
 ## Master Key & Recovery
 

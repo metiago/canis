@@ -139,8 +139,7 @@ public class Server {
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
 
-            Optional<String> serviceIdentity =
-                    loginAuthenticator.authenticate(socket.getRemoteSocketAddress(), in, out);
+            Optional<String> serviceIdentity = loginAuthenticator.authenticate(socket, in, out);
             if (serviceIdentity.isPresent()) {
                 new ClientHandler(socket, in, out, store, serviceIdentity.get()).run();
             } else {

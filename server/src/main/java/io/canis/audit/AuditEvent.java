@@ -79,7 +79,8 @@ public record AuditEvent(
         DECRYPTION_FAILED("decryption_failed"),
         RATE_LIMIT_EXCEEDED("rate_limit_exceeded"),
         INTERNAL_ERROR("internal_error"),
-        STORAGE_UNAVAILABLE("storage_unavailable");
+        STORAGE_UNAVAILABLE("storage_unavailable"),
+        UNAUTHORIZED("unauthorized");
         private final String value;
 
         FailureCategory(String value) {
