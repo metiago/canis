@@ -7,6 +7,8 @@ import io.canis.jpaw.pojo.Environment;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 public class EnvironmentLoaderTest {
 
@@ -31,26 +33,16 @@ public class EnvironmentLoaderTest {
         assertEquals("canis.internal", environment.host());
     }
 
-    @Test
-    void testLoadEnvironmentRejectsMissingRequiredValue() {
+    // An empty value means the variable is removed.
+    @ParameterizedTest(name = "{0} = [{1}]")
+    @CsvSource({"CANIS_SERVER_PORT,", "CANIS_CLIENT_TLS_TRUSTSTORE,", "CANIS_SERVER_PORT, zero"})
+    void testLoadEnvironmentRejectsMissingOrInvalidValue(String key, String value) {
         Map<String, String> environment = validEnvironment();
-        environment.remove("CANIS_SERVER_PORT");
-
-        assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
-    }
-
-    @Test
-    void testLoadEnvironmentRejectsMissingTlsMaterial() {
-        Map<String, String> environment = validEnvironment();
-        environment.remove("CANIS_CLIENT_TLS_TRUSTSTORE");
-
-        assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
-    }
-
-    @Test
-    void testLoadEnvironmentRejectsInvalidPort() {
-        Map<String, String> environment = validEnvironment();
-        environment.put("CANIS_SERVER_PORT", "zero");
+        if (value == null) {
+            environment.remove(key);
+        } else {
+            environment.put(key, value);
+        }
 
         assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
     }

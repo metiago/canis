@@ -13,10 +13,14 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class ServerTlsCertificateTest {
     @TempDir
@@ -33,20 +37,24 @@ class ServerTlsCertificateTest {
         }
     }
 
-    @Test
-    void rejectsExpiredClientCertificateBeforeLogin() throws Exception {
+    static Stream<Arguments> rejectedClientCertificates() {
+        return Stream.of(
+                Arguments.of("expired", (ClientContext) TlsTestSupport::expiredClientContext),
+                Arguments.of("wrong extended key usage", (ClientContext) TlsTestSupport::wrongUsageClientContext));
+    }
+
+    @ParameterizedTest(name = "{0} client certificate")
+    @MethodSource("rejectedClientCertificates")
+    void rejectsInvalidClientCertificateBeforeLogin(String description, ClientContext clientContext) throws Exception {
         TlsTestSupport tls = new TlsTestSupport(tempDir);
         try (RunningServer server = startServer(tls)) {
-            assertRejectedBeforeLogin(tls.expiredClientContext(), server.port(), loginCommand(tls));
+            assertRejectedBeforeLogin(clientContext.create(tls), server.port(), loginCommand(tls));
         }
     }
 
-    @Test
-    void rejectsClientCertificateWithWrongExtendedKeyUsageBeforeLogin() throws Exception {
-        TlsTestSupport tls = new TlsTestSupport(tempDir);
-        try (RunningServer server = startServer(tls)) {
-            assertRejectedBeforeLogin(tls.wrongUsageClientContext(), server.port(), loginCommand(tls));
-        }
+    @FunctionalInterface
+    private interface ClientContext {
+        SSLContext create(TlsTestSupport tls) throws Exception;
     }
 
     private RunningServer startServer(TlsTestSupport tls) throws Exception {

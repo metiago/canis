@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 public class EnvironmentLoaderTest {
 
@@ -22,10 +24,16 @@ public class EnvironmentLoaderTest {
         assertEquals(Path.of("secret.txt"), environment.secretKeyPath());
     }
 
-    @Test
-    void testLoadEnvironmentRejectsMissingRequiredValue() {
+    // An empty value means the variable is removed.
+    @ParameterizedTest(name = "{0} = [{1}]")
+    @CsvSource({"CANIS_SECRET_KEY,", "CANIS_PORT, 70000", "CANIS_TLS_KEYSTORE,", "CANIS_TLS_TRUSTSTORE_PASSWORD, ' '"})
+    void testLoadEnvironmentRejectsMissingOrInvalidValue(String key, String value) {
         Map<String, String> environment = validEnvironment();
-        environment.remove("CANIS_SECRET_KEY");
+        if (value == null) {
+            environment.remove(key);
+        } else {
+            environment.put(key, value);
+        }
 
         assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
     }
@@ -40,28 +48,6 @@ public class EnvironmentLoaderTest {
                 assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
         assertFalse(failure.toString().contains(invalid));
         assertEquals("Invalid master key path", failure.getMessage());
-    }
-
-    @Test
-    void testLoadEnvironmentRejectsInvalidPort() {
-        Map<String, String> environment = validEnvironment();
-        environment.put("CANIS_PORT", "70000");
-
-        assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
-    }
-
-    @Test
-    void testLoadEnvironmentRejectsMissingTlsSettings() {
-        Map<String, String> environment = validEnvironment();
-        environment.remove("CANIS_TLS_KEYSTORE");
-        assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
-    }
-
-    @Test
-    void testLoadEnvironmentRejectsBlankTlsPassword() {
-        Map<String, String> environment = validEnvironment();
-        environment.put("CANIS_TLS_TRUSTSTORE_PASSWORD", " ");
-        assertThrows(IllegalStateException.class, () -> EnvironmentLoader.loadEnvironment(environment));
     }
 
     private Map<String, String> validEnvironment() {

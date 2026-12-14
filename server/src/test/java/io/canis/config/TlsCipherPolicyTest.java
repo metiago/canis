@@ -6,10 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class TlsCipherPolicyTest {
     @Test
@@ -21,14 +25,17 @@ class TlsCipherPolicyTest {
                 }));
     }
 
-    @Test
-    void rejectsProviderWithoutApprovedSuites() {
+    static Stream<Arguments> suitesWithoutApprovedSuite() {
+        return Stream.of(Arguments.of((Object) new String[0]), Arguments.of((Object)
+                new String[] {"TLS_RSA_WITH_AES_128_CBC_SHA"}));
+    }
+
+    @ParameterizedTest
+    @MethodSource("suitesWithoutApprovedSuite")
+    void rejectsProviderWithoutApprovedSuites(String[] providerSuites) {
         assertThrows(
                 TlsCipherPolicy.NoApprovedCipherSuiteException.class,
-                () -> TlsCipherPolicy.enabledSuites(new String[0]));
-        assertThrows(
-                TlsCipherPolicy.NoApprovedCipherSuiteException.class,
-                () -> TlsCipherPolicy.enabledSuites(new String[] {"TLS_RSA_WITH_AES_128_CBC_SHA"}));
+                () -> TlsCipherPolicy.enabledSuites(providerSuites));
     }
 
     @Test
