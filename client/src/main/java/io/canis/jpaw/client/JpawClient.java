@@ -10,6 +10,7 @@ import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.Optional;
 
 public class JpawClient implements Jpaw, AutoCloseable {
 
@@ -51,7 +52,7 @@ public class JpawClient implements Jpaw, AutoCloseable {
     }
 
     @Override
-    public PublicKey get(String serviceName) throws IOException {
+    public Optional<PublicKey> get(String serviceName) throws IOException {
         String command = String.format("|get %s", ServiceNameValidator.requireValid(serviceName));
         String wireResponse = this.socketClient.sendCommand(command);
         if (wireResponse == null || !wireResponse.startsWith("|s>")) {
@@ -60,15 +61,18 @@ public class JpawClient implements Jpaw, AutoCloseable {
 
         String response = Parser.parseString(wireResponse);
         if (KEY_NOT_FOUND.equals(response)) {
-            return null;
+            return Optional.empty();
         }
         if (response.startsWith("ERROR:")) {
             throw new IOException(response);
         }
 
         try {
+
             byte[] encodedKey = Base64.getDecoder().decode(response);
-            return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(encodedKey));
+            PublicKey key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(encodedKey));
+            return Optional.of(key);
+
         } catch (IllegalArgumentException | GeneralSecurityException e) {
             throw new IOException("Malformed public key response from server.", e);
         }

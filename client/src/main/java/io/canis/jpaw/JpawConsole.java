@@ -13,7 +13,7 @@ public final class JpawConsole {
 
     private JpawConsole() {}
 
-    public static void main(String[] args) throws IOException {
+    static void main(String[] args) throws IOException {
         try (JpawClient client = new JpawClient()) {
             BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
             System.out.println("Connected to CANIS. Type help for commands.");
@@ -37,9 +37,12 @@ public final class JpawConsole {
                         case "health" -> System.out.println(client.health());
                         case "version" -> System.out.println(client.protocolVersion());
                         case "set" -> System.out.println(client.set(name(command)));
-                        case "get" ->
-                            System.out.println(Base64.getEncoder()
-                                    .encodeToString(client.get(name(command)).getEncoded()));
+                        case "get" -> {
+                            var output = client.get(name(command))
+                                    .map(key -> Base64.getEncoder().encodeToString(key.getEncoded()))
+                                    .orElse("Key not found");
+                            System.out.println(output);
+                        }
                         case "delete" -> System.out.println(client.delete(name(command)));
                         default -> System.out.println("Unknown command. Type help for commands.");
                     }

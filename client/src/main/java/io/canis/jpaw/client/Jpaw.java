@@ -2,6 +2,7 @@ package io.canis.jpaw.client;
 
 import java.io.IOException;
 import java.security.PublicKey;
+import java.util.Optional;
 
 /** The {@code Jpaw} interface provides health checks, key management by service name, and key recovery. */
 public interface Jpaw {
@@ -34,12 +35,13 @@ public interface Jpaw {
     /**
      * Retrieves the RSA public key registered under the exact service name.
      *
-     * @param serviceName the registered service name.
-     * @return the public key, or {@code null} if no key exists for the service.
-     * @throws IOException if communication fails, the server reports another error, or the response is malformed.
-     * @throws IllegalArgumentException if the service name is invalid.
+     * @param serviceName the registered service name
+     * @return an {@link Optional} containing the public key, or {@link Optional#empty()} if no key exists for the
+     *     service
+     * @throws IOException if communication fails, the server reports an error, or the response is malformed
+     * @throws IllegalArgumentException if the service name is invalid
      */
-    PublicKey get(String serviceName) throws IOException;
+    Optional<PublicKey> get(String serviceName) throws IOException;
 
     /**
      * Decrypts encrypted data using the private key stored for the specified key. The private key remains on the

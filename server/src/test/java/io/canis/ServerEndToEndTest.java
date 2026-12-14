@@ -1,10 +1,6 @@
 package io.canis;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 import io.canis.config.Environment;
 import io.canis.crypto.Cryptographer;
@@ -110,7 +106,10 @@ class ServerEndToEndTest {
 
             try (JpawClient client = new JpawClient(clientEnvironment)) {
                 assertEquals("OK", client.set("serviceA"));
-                EnvelopeCryptographer.encryptFile(input.toFile(), encrypted.toFile(), client.get("serviceA"));
+                EnvelopeCryptographer.encryptFile(
+                        input.toFile(),
+                        encrypted.toFile(),
+                        client.get("serviceA").orElseThrow());
                 EnvelopeCryptographer.decryptFile(
                         encrypted.toFile(),
                         decrypted.toFile(),
@@ -142,7 +141,7 @@ class ServerEndToEndTest {
                     "localhost", waitForPort(firstServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
                 assertEquals("OK", client.set("serviceA"));
-                originalPublicKey = client.get("serviceA");
+                originalPublicKey = client.get("serviceA").orElseThrow();
                 assertEquals("RSA", originalPublicKey.getAlgorithm());
                 Cryptographer.encryptFile(input.toFile(), encrypted.toFile(), originalPublicKey);
             }
@@ -156,7 +155,7 @@ class ServerEndToEndTest {
             var environment = new io.canis.jpaw.pojo.Environment(
                     "localhost", waitForPort(secondServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
-                assertEquals(originalPublicKey, client.get("serviceA"));
+                assertEquals(originalPublicKey, client.get("serviceA").orElseThrow());
                 EnvelopeCryptographer.decryptFile(
                         encrypted.toFile(),
                         decrypted.toFile(),
@@ -181,7 +180,7 @@ class ServerEndToEndTest {
             var environment = new io.canis.jpaw.pojo.Environment(
                     "localhost", waitForPort(thirdServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
-                assertNull(client.get("serviceA"));
+                assertTrue(client.get("serviceA").isEmpty());
                 assertThrows(
                         IOException.class,
                         () -> EnvelopeCryptographer.decryptFile(

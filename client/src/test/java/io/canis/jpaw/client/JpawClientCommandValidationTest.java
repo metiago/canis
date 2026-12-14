@@ -2,7 +2,6 @@ package io.canis.jpaw.client;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,7 +47,7 @@ class JpawClientCommandValidationTest {
         JpawClient client = new JpawClient(socketClient);
         when(socketClient.sendCommand("|get missing")).thenReturn("|s>ERROR: Key not found");
 
-        assertNull(client.get("missing"));
+        assertTrue(client.get("missing").isEmpty());
     }
 
     @Test
@@ -67,7 +66,8 @@ class JpawClientCommandValidationTest {
         when(socketClient.sendCommand("|get serviceA"))
                 .thenReturn("|s>" + Base64.getEncoder().encodeToString(encodedKey));
 
-        PublicKey key = client.get("serviceA");
+        PublicKey key = client.get("serviceA").orElseThrow();
+        ;
         assertEquals("RSA", key.getAlgorithm());
         assertArrayEquals(encodedKey, key.getEncoded());
     }

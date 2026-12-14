@@ -1,15 +1,11 @@
 package io.canis.jpaw;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
 import io.canis.jpaw.client.Jpaw;
 import io.canis.jpaw.client.JpawClient;
 import io.canis.jpaw.utils.Parser;
 import java.io.IOException;
-import java.security.PublicKey;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
@@ -34,7 +30,7 @@ class JpawIntegrationTest {
         var t1 = new Thread(() -> {
             try {
                 var str = Parser.parseString(canis.set("Bapi"));
-                var publicKey = canis.get("Bapi");
+                var publicKey = canis.get("Bapi").orElseThrow();
                 assertEquals("OK", str);
                 assertEquals("RSA", publicKey.getAlgorithm());
             } catch (AssertionError e) {
@@ -49,7 +45,7 @@ class JpawIntegrationTest {
         var t2 = new Thread(() -> {
             try {
                 var str = Parser.parseString(canis.set("Ziggy"));
-                var publicKey = canis.get("Ziggy");
+                var publicKey = canis.get("Ziggy").orElseThrow();
                 assertEquals("OK", str);
                 assertEquals("RSA", publicKey.getAlgorithm());
             } catch (AssertionError e) {
@@ -94,7 +90,7 @@ class JpawIntegrationTest {
     @Test
     void testGetCommand() throws IOException {
         canis.set("Mikey");
-        PublicKey publicKey = canis.get("Mikey");
+        var publicKey = canis.get("Mikey").orElseThrow();
         assertNotNull(publicKey);
         assertEquals("RSA", publicKey.getAlgorithm());
     }

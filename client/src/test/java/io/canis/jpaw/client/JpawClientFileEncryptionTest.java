@@ -1,7 +1,6 @@
 package io.canis.jpaw.client;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,6 +30,6 @@ class JpawClientFileEncryptionTest {
         JpawClient client = new JpawClient(socketClient);
         when(socketClient.sendCommand("|get missing")).thenReturn("|s>ERROR: Key not found");
 
-        assertNull(client.get("missing"));
+        assertTrue(client.get("missing").isEmpty());
     }
 }
