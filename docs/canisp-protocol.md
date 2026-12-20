@@ -1,11 +1,7 @@
 # CANISP/1 Protocol Reference
 
 ## Overview
-CANISP/1 is the internal TCP request/response wire protocol between CANIS and the official Java `client` library (`JpawClient`). It uses line-oriented commands and length-prefixed text responses. While Redis-inspired, it is **not** RESP-compatible.
-
-* **Recommended usage:** Use `JpawClient` in applications to handle commands, parsing, socket limits, and file envelopes. Use raw CANISP only for debugging or maintenance.
-* **Security model:** Operates inside an organization-managed environment where hosts and administrators are trusted. Authentication grants access to a shared trust domain with no per-key authorization boundaries. For isolated access scopes, deploy separate CANIS instances.
-
+CANISP/1 is the internal TCP request/response wire protocol between CANIS and the official Java `client` library (`JpawClient`). It uses line-oriented commands and length-prefixed text responses.
 ---
 
 ## Transport & Limits
@@ -25,11 +21,6 @@ CANISP/1 is the internal TCP request/response wire protocol between CANIS and th
 
 ## Authentication
 Send `|login username:password` immediately after the TLS handshake.
-
-**Possible responses:**
-* `Authentication successful`
-* `Authentication failed`
-* `Invalid input format`
 
 ---
 
@@ -78,7 +69,5 @@ All commands require an authenticated session. Payloads shown below follow the 4
 * The first production-ready release establishes the protocol compatibility baseline. From that release onward, backward compatibility is guaranteed within a protocol version, and incompatible changes require a new CANISP version. Encrypted file and database format identifiers are versioned independently. See the [versioning policy](versioning.md).
 * **Audit Logs (`io.canis.audit`):** Emits versioned JSON lines for authentication, key operations, decryption outcomes, and rejected commands. See the [audit event schema](audit-schema.md) for fields, event matrix, examples, compatibility, and operator responsibilities.
 * **Log Exclusions & Limits:** Passwords, raw login lines, submitted usernames on failed authentication, private keys, payloads, raw paths, and exception messages are never logged by CANIS failure handling. Error records use fixed categories such as `storage_unavailable`, `internal_error`, and `decryption_failed`. Optional correlation IDs do not provide tamper evidence.
+check service health and application logs around the event. Authentication and input categories indicate rejected client requests. CANIS intentionally omits exception details and filesystem paths from these records; operators should verify configured paths and permissions locally without copying secrets into logs or support tickets.
 
-## Troubleshooting Failures
-
-Use the fixed audit `failureCategory` and server log category to choose an operational check. `storage_unavailable` indicates the encrypted database could not be verified or accessed; inspect database availability and follow the [operational recovery runbook](operational-recovery.md). `internal_error` indicates an unexpected command failure; check service health and application logs around the event. Authentication and input categories indicate rejected client requests. CANIS intentionally omits exception details and filesystem paths from these records; operators should verify configured paths and permissions locally without copying secrets into logs or support tickets.
