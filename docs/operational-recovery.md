@@ -64,32 +64,3 @@ Treat a layout as unvalidated until all three sudden-loss stages pass on that la
 protected backups of both the database and matching key even after validation. A VM hard-off
 models sudden guest loss; deployments requiring physical host or storage power-loss guarantees
 must validate those separately.
-
-### Validation record
-
-The [2026-11-30 Linux and Windows CI run](https://github.com/metiago/canis/actions/runs/46513539411)
-passed the POSIX symlink and unwritable-directory failure cases, including sanitized failure
-logs. Those one-time POSIX cases were removed after validation. The process-crash drill was also
-retired after its test-only replacement callbacks were removed; CI no longer rehearses crashes
-at each replacement step.
-
-On 2026-11-30, the crash drill's process-halt mode ran on a local Windows NTFS volume. The
-`old-moved` check found a valid recovery file and no active database; the `new-installed` check
-found both candidates valid and startup refused the unresolved recovery file; the `returned`
-check found the acknowledged new key in the active database with no recovery file. Each check
-also verified that the original encrypted envelope remained decryptable. This is process-crash
-evidence only. Sudden VM or storage power-loss behavior and deployment-specific mount layouts
-have not yet been validated.
-
-## Master-key problems
-
-| Symptom | Operator action |
-| --- | --- |
-| Missing key file or `missing_file` | Check the configured path, mount, and protected backups. Restore the original key matched to the database; do not generate a replacement. |
-| Incorrect key file | A file may pass loader checks but fail database authentication. Find the key paired with the selected database and restore that verified pair. |
-| Replaced key file | Stop the service, preserve both versions if available, determine when replacement occurred, and restore the key paired with the database. Restart to load the corrected file. |
-| Permission or ownership failure, including `unsafe_permissions` or `unreadable_file` | Check the service identity, file and immediate-parent ownership, POSIX mode or Windows ACL, and path accessibility. Correct the deployment configuration under trusted administrative control; do not weaken access restrictions. |
-
-After any master-key correction, perform the same existing-envelope decryption check before
-returning to service. A missing, wrong, or irretrievable key cannot be reconstructed from the
-encrypted database.
