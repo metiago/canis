@@ -29,7 +29,6 @@ For database or master-key recovery, follow the [operational recovery runbook](d
 - [Operational Recovery Runbook](docs/operational-recovery.md)
 - [Java Client Package](docs/client-package.md)
 - [Client Deployment Guide](docs/client-package-deploy.md)
-- [Versioning and Releases](docs/versioning.md)
 
 
 
