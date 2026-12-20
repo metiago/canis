@@ -1,7 +1,9 @@
 # CANISP/1 Protocol Reference
 
 ## Overview
+
 CANISP/1 is the internal TCP request/response wire protocol between CANIS and the official Java `client` library (`JpawClient`). It uses line-oriented commands and length-prefixed text responses.
+
 ---
 
 ## Transport & Limits
