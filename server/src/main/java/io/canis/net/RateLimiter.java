@@ -1,4 +1,4 @@
-package io.canis;
+package io.canis.net;
 
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;

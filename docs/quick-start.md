@@ -100,6 +100,12 @@ export CANIS_TLS_TRUSTSTORE="$HOME/.canis-dev/server-trust.p12"
 export CANIS_TLS_TRUSTSTORE_PASSWORD="$CANIS_DEV_TLS_PASSWORD"
 ```
 
+The server also accepts optional connection-limit settings (`CANIS_MAX_CONNECTIONS=64`,
+`CANIS_ACCEPT_BACKLOG=50`, `CANIS_QUEUE_TIMEOUT_MS=250`, and `CANIS_SOCKET_TIMEOUT_MS=30000`).
+They default automatically for local development; see [connection limits](connection-limits.md)
+for sizing, overload signals, and network hardening guidance.
+
+
 Initialize the database as a separate step. A successful initialization prints
 `CANIS database explicitly initialized` and creates `db.dat` in the current working directory.
 Confirm the file exists before starting the server:
@@ -178,5 +184,9 @@ the client library; see the [client package guide](client-package.md#file-encryp
   [recovery runbook](operational-recovery.md).
 - **Port already in use:** Stop the other local server or choose another `CANIS_PORT` and use
   the same value for `CANIS_SERVER_PORT`.
+- **Connection closed immediately during handshake:** The server may have reached
+  `CANIS_MAX_CONNECTIONS` and timed out waiting for a slot (`CANIS_QUEUE_TIMEOUT_MS`). Check
+  server logs for `Connection limit reached` warnings or see
+  [connection limits](connection-limits.md).
 
 For command and response details, see the [CANISP protocol reference](canisp-protocol.md).

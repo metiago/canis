@@ -95,12 +95,25 @@ public class ServerTest {
         Path database = tempDir.resolve("configured.db");
         Path key = base.secretKeyPath();
         Path otherKey = tempDir.resolve("other.key");
+        int maxConnections = 100;
+        int acceptBacklog = 100;
+        int queueTimeoutMs = 100;
+        int socketTimeoutMs = 5_000;
         MasterKeyTestSupport.provision(key);
         MasterKeyTestSupport.provision(otherKey);
         KeyValueStore.initialize(database.toString(), key.toString());
         byte[] original = Files.readAllBytes(database);
         KeyValueStore loaded = new KeyValueStore(database.toString(), key.toString());
-        Environment mismatched = new Environment(base.password(), base.username(), base.port(), otherKey, base.tls());
+        Environment mismatched = new Environment(
+                base.password(),
+                base.username(),
+                base.port(),
+                otherKey,
+                base.tls(),
+                maxConnections,
+                acceptBacklog,
+                queueTimeoutMs,
+                socketTimeoutMs);
 
         assertThrows(IllegalStateException.class, () -> new Server(mismatched, loaded));
         assertThrows(IllegalStateException.class, () -> new Server(mismatched, database));
@@ -112,10 +125,22 @@ public class ServerTest {
 
     @Test
     void startRevalidatesKeyBeforeBindingWithoutLeakingSecrets() throws Exception {
+        int maxConnections = 100;
+        int acceptBacklog = 100;
+        int queueTimeoutMs = 100;
+        int socketTimeoutMs = 5_000;
         TlsTestSupport tls = new TlsTestSupport(tempDir);
         Environment base = tls.environment();
-        Environment configured =
-                new Environment("PASSWORD_SENTINEL", base.username(), base.port(), base.secretKeyPath(), base.tls());
+        Environment configured = new Environment(
+                "PASSWORD_SENTINEL",
+                base.username(),
+                base.port(),
+                base.secretKeyPath(),
+                base.tls(),
+                maxConnections,
+                acceptBacklog,
+                queueTimeoutMs,
+                socketTimeoutMs);
         Path key = configured.secretKeyPath();
         Path database = tempDir.resolve("configured.db");
         Path otherKey = tempDir.resolve("other.key");
