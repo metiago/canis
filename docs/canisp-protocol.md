@@ -60,7 +60,8 @@ All commands require an authenticated session. Payloads shown below follow the 4
 ---
 
 ## File Envelopes & Storage
-* **Client-side file encryption (`CANISHYB1`):** `JpawClient` generates an AES key, encrypts the file locally using AES-GCM, and wraps the AES key with the CANIS public key. The `CANISHYB1` envelope stores the wrapped key, nonce, ciphertext, and auth tag.
+* **Client-side file encryption (`CANISHYB1`):** `EnvelopeCryptographer` generates an AES key, encrypts the file locally using AES-GCM, and wraps the AES key with the CANIS public key. The `CANISHYB1` envelope stores the wrapped key, nonce, ciphertext, and auth tag.
+* **Optional signed file (`CANISHYB2`):** The client first signs the complete payload and its signed-format header with a locally supplied sender RSA private key using RSA-PSS SHA-256, then encrypts the signed binary payload using the same hybrid scheme. The recipient supplies a trusted sender public key and verifies the signature before writing plaintext. `CANISHYB1` and `CANISHYB2` require their respective read methods; an unsigned file cannot satisfy the signed read method. CANIS does not supply or attest sender signing keys.
 * **Decryption:** Only the wrapped AES key is sent to CANIS via `|decrypt`. File contents never leave the client.
 * **Server storage (`CANISDB1`):** Registered key pairs are serialized in the `CANISDB1` binary store. The server encrypts the store with AES-GCM under `CANIS_SECRET_KEY` and writes it in the `CANISGCM1` encrypted payload format.
 
@@ -69,7 +70,7 @@ All commands require an authenticated session. Payloads shown below follow the 4
 ## Compatibility & Auditing
 * Breaking wire changes are permitted under `CANISP/1` during pre-production development. Use client and server revisions that have been tested together.
 * The first production-ready release establishes the protocol compatibility baseline. From that release onward, backward compatibility is guaranteed within a protocol version, and incompatible changes require a new CANISP version. Encrypted file and database format identifiers are versioned independently. See the [versioning policy](versioning.md).
-* **Audit Logs (`io.canis.audit`):** Emits versioned JSON lines for authentication, key operations, decryption outcomes, and rejected commands. See the [audit event schema](audit-schema.md) for fields, event matrix, examples, compatibility, and operator responsibilities.
+* **Audit Logs (`io.canis.audit`):** Emits bounded key-value text lines for authentication, key operations, decryption outcomes, and rejected commands. See the [audit event schema](audit-schema.md) for fields, event matrix, examples, and operator responsibilities.
 * **Log Exclusions & Limits:** Passwords, raw login lines, submitted usernames on failed authentication, private keys, payloads, raw paths, and exception messages are never logged by CANIS failure handling. Error records use fixed categories such as `storage_unavailable`, `internal_error`, and `decryption_failed`. Optional correlation IDs do not provide tamper evidence.
 check service health and application logs around the event. Authentication and input categories indicate rejected client requests. CANIS intentionally omits exception details and filesystem paths from these records; operators should verify configured paths and permissions locally without copying secrets into logs or support tickets.
 
