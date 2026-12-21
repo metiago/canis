@@ -5,12 +5,12 @@ import static io.canis.handlers.Command.INVALID_COMMAND;
 import static io.canis.handlers.Command.OK_COMMAND;
 import static io.canis.protocol.ProtocolError.*;
 
-import io.canis.RateLimiter;
 import io.canis.audit.AuditEvent;
 import io.canis.audit.AuditEvent.FailureCategory;
 import io.canis.audit.AuditEvent.Operation;
 import io.canis.net.BoundedLineReader;
 import io.canis.net.BoundedLineReader.LineTooLongException;
+import io.canis.net.RateLimiter;
 import io.canis.protocol.ServiceNameValidator;
 import io.canis.store.Entry;
 import io.canis.store.KeyValueStore;

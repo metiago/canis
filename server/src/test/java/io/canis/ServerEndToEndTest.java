@@ -204,8 +204,21 @@ class ServerEndToEndTest {
             KeyValueStore.initialize(databasePath.toString(), secretKeyPath.toString());
         }
         KeyValueStore store = new KeyValueStore(databasePath.toString(), secretKeyPath.toString());
+        int maxConnections = 100;
+        int acceptBacklog = 100;
+        int queueTimeoutMs = 100;
+        int socketTimeoutMs = 5_000;
         Environment base = tls.environment();
-        Environment env = new Environment(base.password(), base.username(), base.port(), secretKeyPath, base.tls());
+        Environment env = new Environment(
+                base.password(),
+                base.username(),
+                base.port(),
+                secretKeyPath,
+                base.tls(),
+                maxConnections,
+                acceptBacklog,
+                queueTimeoutMs,
+                socketTimeoutMs);
         Server server = new Server(env, store);
         Thread serverThread = new Thread(server::start);
         serverThread.setDaemon(true);
