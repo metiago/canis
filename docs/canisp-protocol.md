@@ -1,76 +1,67 @@
 # CANISP/1 Protocol Reference
 
-## Overview
+CANISP/1 is the internal TCP wire protocol between the CANIS server and the official Java client (`JpawClient`). It uses Mutual TLS (mTLS), newline-delimited commands, and length-prefixed UTF-8 responses.
 
-CANISP/1 is the internal TCP request/response wire protocol between CANIS and the official Java `client` library (`JpawClient`). It uses line-oriented commands and length-prefixed text responses.
+## 1. Transport & Limits
 
----
-
-## Transport & Limits
-1. **TLS 1.3:** Client validates the server certificate chain and hostname; server validates the client certificate via an external truststore (PKCS#12 identity/trust stores, no plaintext fallback).
-2. **Authentication:** Client sends a `|login` line and receives a length-prefixed response.
-3. **Command Loop:** Client sends newline-terminated (`\n`) commands. Responses begin with a 4-byte signed integer length followed by UTF-8 payload bytes.
+1. **mTLS Handshake:** Both client and server validate certificates using PKCS#12 identity/trust stores over TLS 1.3 (no plaintext fallback).
+2. **Authentication:** Immediately after the handshake, the client sends `|login <username>:<password>\n` and reads a length-prefixed response.
+3. **Command Loop:** Requests are newline-terminated (`\n`) strings starting with `|`. Responses are framed as a **4-byte signed big-endian integer** (payload length) followed by UTF-8 payload bytes.
 
 | Parameter | Limit |
 | :--- | :--- |
 | Server socket read timeout | 30 seconds |
 | Client connect & read timeout | 30 seconds |
-| Max server command line | 1,048,576 characters |
-| Max client command | 1,048,576 characters |
-| Max client response allocation | 1,048,576 bytes |
+| Max command line length (server/client) | 1,048,576 characters |
+| Max response payload allocation (client) | 1,048,576 bytes |
 
----
+### Wire Framing Example
+```text
+Client -> Server: |login admin:secret\n
+Server -> Client: [0x00, 0x00, 0x00, 0x02] "OK"
 
-## Authentication
-Send `|login username:password` immediately after the TLS handshake.
+Client -> Server: |get payment-service\n
+Server -> Client: [0x00, 0x00, 0x01, 0x2A] "|s>MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..."
+```
 
----
+## 2. Commands
 
-## Message Format
-* **Commands:** Start with `|` and end with `\n`.
-* **Service Names:** Must match `[A-Za-z0-9._-]{1,128}`. Names are matched exactly and are case-sensitive.
-* **Response Payloads:** Command results use the string prefix `|s>`. Authentication responses and `Unknown command` are plain text inside the same length-prefixed framing.
+All commands below require an authenticated session. Service names are case-sensitive and must match `[A-Za-z0-9._-]{1,128}`.
 
----
-
-## Commands
-All commands require an authenticated session. Payloads shown below follow the 4-byte length prefix.
-
-| Command | Description | Success Response |
+| Command | Description | Success Response Payload |
 | :--- | :--- | :--- |
 | `\|version` | Returns protocol version. | `\|s>CANISP/1` |
 | `\|health` | Checks server health. | `\|s>OK` |
 | `\|set <serviceName>` | Generates and stores an RSA key pair. | `\|s>OK` |
-| `\|get <serviceName>` | Retrieves the registered RSA public key as Base64-encoded X.509 SubjectPublicKeyInfo. | `\|s><base64-encoded-public-key>` |
-| `\|decrypt <serviceName> <b64Payload>` | Decrypts payload with server private key. | `\|s><base64DecryptedPayload>` |
-| `\|del <serviceName>` | Deletes the active key. | `\|s>OK` |
+| `\|get <serviceName>` | Returns the RSA public key (Base64 X.509 SPKI). | `\|s><base64PublicKey>` |
+| `\|decrypt <serviceName> <b64Payload>` | Decrypts a wrapped key with the service private key. | `\|s><base64DecryptedPayload>` |
+| `\|del <serviceName>` | Deletes the active key pair for the service. | `\|s>OK` |
 
-`|get` is the only command for retrieving a public key. Send `|get payment-service` followed by a newline. On success, the response payload is `|s><base64-encoded-public-key>`.
+*Note: Private keys are never returned over the wire.*
 
-### Error Responses & Behavior
-* **Private keys:** Never returned by the server.
-* The server returns `Unknown command` for unsupported commands.
-* **Missing key (`|get`, `|decrypt`):** Returns `|s>ERROR: Key not found` (`JpawClient.get` maps this to `null`).
-* **Invalid or omitted service name (`|get`):** Returns `|s>ERROR: Invalid service name`.
-* **Duplicate service (`|set`):** Returns `|s>ERROR: Service already exists` and keeps the original key.
-* **Decryption errors (`|decrypt`):** Returns `|s>ERROR: Invalid input format` or `|s>ERROR: Decryption failed`.
-* **Storage or unexpected command failure:** Returns `|s>ERROR: Service temporarily unavailable`. The connection is closed after this response; retry only after checking service health.
-* **Error disclosure:** Responses contain fixed messages and never include exception text, stack traces, paths, credentials, key material, or payload contents. For CANISP/1 compatibility, this response is additive; existing error responses are unchanged.
+## 3. Error Responses
 
----
+Command errors use the `|s>ERROR:` prefix inside the standard 4-byte length frame. Authentication failures and unrecognized commands return plain text without `|s>`.
 
-## File Envelopes & Storage
-* **Client-side file encryption (`CANISHYB1`):** `EnvelopeCryptographer` generates an AES key, encrypts the file locally using AES-GCM, and wraps the AES key with the CANIS public key. The `CANISHYB1` envelope stores the wrapped key, nonce, ciphertext, and auth tag.
-* **Optional signed file (`CANISHYB2`):** The client first signs the complete payload and its signed-format header with a locally supplied sender RSA private key using RSA-PSS SHA-256, then encrypts the signed binary payload using the same hybrid scheme. The recipient supplies a trusted sender public key and verifies the signature before writing plaintext. `CANISHYB1` and `CANISHYB2` require their respective read methods; an unsigned file cannot satisfy the signed read method. CANIS does not supply or attest sender signing keys.
-* **Decryption:** Only the wrapped AES key is sent to CANIS via `|decrypt`. File contents never leave the client.
-* **Server storage (`CANISDB1`):** Registered key pairs are serialized in the `CANISDB1` binary store. The server encrypts the store with AES-GCM under `CANIS_SECRET_KEY` and writes it in the `CANISGCM1` encrypted payload format.
+| Condition | Response Payload | Behavior |
+| :--- | :--- | :--- |
+| Unsupported command | `Unknown command` | Connection stays open |
+| Key not found (`\|get`, `\|decrypt`) | `\|s>ERROR: Key not found` | `JpawClient.get` maps to `null` |
+| Bad service name (`\|get`) | `\|s>ERROR: Invalid service name` | Connection stays open |
+| Service already exists (`\|set`) | `\|s>ERROR: Service already exists` | Existing key is preserved |
+| Bad input (`\|decrypt`) | `\|s>ERROR: Invalid input format` | Connection stays open |
+| Decryption failure (`\|decrypt`) | `\|s>ERROR: Decryption failed` | Connection stays open |
+| Storage/internal failure | `\|s>ERROR: Service temporarily unavailable` | **Server closes connection**; verify health before retrying |
 
----
+Error responses use fixed strings and never expose stack traces, paths, credentials, or key material.
 
-## Compatibility & Auditing
-* Breaking wire changes are permitted under `CANISP/1` during pre-production development. Use client and server revisions that have been tested together.
-* The first production-ready release establishes the protocol compatibility baseline. From that release onward, backward compatibility is guaranteed within a protocol version, and incompatible changes require a new CANISP version. Encrypted file and database format identifiers are versioned independently. See the [versioning policy](versioning.md).
-* **Audit Logs (`io.canis.audit`):** Emits bounded key-value text lines for authentication, key operations, decryption outcomes, and rejected commands. See the [audit event schema](audit-schema.md) for fields, event matrix, examples, and operator responsibilities.
-* **Log Exclusions & Limits:** Passwords, raw login lines, submitted usernames on failed authentication, private keys, payloads, raw paths, and exception messages are never logged by CANIS failure handling. Error records use fixed categories such as `storage_unavailable`, `internal_error`, and `decryption_failed`. Optional correlation IDs do not provide tamper evidence.
-check service health and application logs around the event. Authentication and input categories indicate rejected client requests. CANIS intentionally omits exception details and filesystem paths from these records; operators should verify configured paths and permissions locally without copying secrets into logs or support tickets.
+## 4. File Envelopes & Server Storage
 
+* **Hybrid Encryption (`CANISHYB1`):** `EnvelopeCryptographer` generates a random AES key locally, encrypts the file with AES-GCM, and wraps the AES key using the CANIS RSA public key. Only the wrapped AES key is sent to CANIS during `|decrypt`—file contents never leave the client.
+* **Signed Hybrid Encryption (`CANISHYB2`):** Signs the payload and header locally with a sender RSA private key (RSA-PSS SHA-256) before applying `CANISHYB1` encryption. Recipients verify the signature against a trusted sender public key before writing plaintext. (CANIS does not manage sender signing keys.)
+* **Server Storage (`CANISDB1` / `CANISGCM1`):** Key pairs are serialized in the `CANISDB1` binary format, encrypted with AES-GCM under `CANIS_SECRET_KEY`, and persisted as `CANISGCM1`.
+
+## 5. Versioning & Audit Logging
+
+* **Protocol Versioning:** Pre-production releases may introduce breaking changes under `CANISP/1`; match client and server versions. Once production-ready, backward compatibility is guaranteed within `CANISP/1`. See the [versioning policy](versioning.md).
+* **Audit Logs (`io.canis.audit`):** Emits bounded key-value records for auth, key lifecycle, decryption, and rejected commands using fixed categories (`storage_unavailable`, `internal_error`, `decryption_failed`). Passwords, raw login lines, failed usernames, private keys, payloads, paths, and stack traces are never logged. See the [audit event schema](audit-schema.md).
