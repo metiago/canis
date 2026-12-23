@@ -16,6 +16,8 @@ replay_pid*
 *.iws
 *.iml
 *.ipr
+*.dat
+*.sh
 out/
 .run
 

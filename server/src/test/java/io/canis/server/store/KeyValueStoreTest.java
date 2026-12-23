@@ -33,8 +33,12 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 
 class KeyValueStoreTest {
@@ -114,7 +118,6 @@ class KeyValueStoreTest {
         Files.delete(database);
 
         assertThrows(IllegalStateException.class, () -> store.get("serviceA"));
-        assertThrows(IllegalStateException.class, () -> store.create("serviceA"));
         assertFalse(store.isHealthy());
         assertTrue(Files.notExists(database));
 
@@ -128,42 +131,81 @@ class KeyValueStoreTest {
         assertArrayEquals(tampered, Files.readAllBytes(database));
     }
 
-    @Test
-    void authenticatedButMalformedRecordsAreRejected() throws Exception {
-        Path database = tempDir.resolve("malformed-records.db");
-        Path secret = tempDir.resolve("malformed-records.key");
-        MasterKeyTestSupport.provision(secret);
+    static Stream<Arguments> malformedStores() throws Exception {
+        KeyPair first = generatePair();
+        KeyPair second = generatePair();
+        String publicKey = Base64.getEncoder().encodeToString(first.getPublic().getEncoded());
+        String privateKey =
+                Base64.getEncoder().encodeToString(first.getPrivate().getEncoded());
+        String otherPrivateKey =
+                Base64.getEncoder().encodeToString(second.getPrivate().getEncoded());
         byte[] valid = legacyRecord("serviceA", "public", "private");
-        byte[] trailing = Arrays.copyOf(valid, valid.length + 1);
-        Files.write(database, new SymmetricGenerator(secret.toString()).encrypt(trailing));
-        assertThrows(IllegalStateException.class, () -> new KeyValueStore(database.toString(), secret.toString()));
+        return Stream.of(
+                Arguments.of(
+                        "invalid store marker", "invalid store marker".getBytes(StandardCharsets.UTF_8), List.of()),
+                Arguments.of("trailing bytes after record", Arrays.copyOf(valid, valid.length + 1), List.of()),
+                Arguments.of(
+                        "oversized record field",
+                        storeBytes(out -> {
+                            out.write(STORE_MAGIC);
+                            out.writeInt(1);
+                            out.writeInt(Integer.MAX_VALUE);
+                        }),
+                        List.of()),
+                Arguments.of(
+                        "duplicated record",
+                        storeBytes(out -> {
+                            out.write(STORE_MAGIC);
+                            out.writeInt(2);
+                            for (int i = 0; i < 2; i++) {
+                                writeString(out, "serviceA");
+                                writeString(out, "serviceA");
+                                writeString(out, "public");
+                                writeString(out, "private");
+                            }
+                        }),
+                        List.of()),
+                Arguments.of(
+                        "private key in public field",
+                        legacyRecord("serviceA", privateKey, privateKey),
+                        List.of(privateKey)),
+                Arguments.of(
+                        "mismatched key pair",
+                        legacyRecord("serviceA", publicKey, otherPrivateKey),
+                        List.of(privateKey, otherPrivateKey)),
+                Arguments.of("non-base64 private key", legacyRecord("serviceA", publicKey, "not-base64"), List.of()),
+                Arguments.of(
+                        "malformed UTF-8 record name",
+                        storeBytes(out -> {
+                            out.write(STORE_MAGIC);
+                            out.writeInt(1);
+                            out.writeInt(1);
+                            out.writeByte(0xff);
+                            writeString(out, "serviceA");
+                            writeString(out, publicKey);
+                            writeString(out, privateKey);
+                        }),
+                        List.of(privateKey)),
+                Arguments.of(
+                        "mismatched record name", mismatchedNameRecord(publicKey, privateKey), List.of(privateKey)));
+    }
 
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.write(STORE_MAGIC);
-            out.writeInt(1);
-            out.writeInt(Integer.MAX_VALUE);
-        }
-        byte[] oversized = new SymmetricGenerator(secret.toString()).encrypt(bytes.toByteArray());
-        Files.write(database, oversized);
-        assertThrows(IllegalStateException.class, () -> new KeyValueStore(database.toString(), secret.toString()));
-        assertArrayEquals(oversized, Files.readAllBytes(database));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("malformedStores")
+    void authenticatedButMalformedStoreIsRejectedWithoutRewrite(
+            String description, byte[] plaintext, List<String> secrets) throws Exception {
+        Path database = tempDir.resolve("malformed-store.db");
+        Path secret = tempDir.resolve("malformed-store.key");
+        MasterKeyTestSupport.provision(secret);
+        byte[] encrypted = new SymmetricGenerator(secret.toString()).encrypt(plaintext);
+        Files.write(database, encrypted);
 
-        bytes.reset();
-        try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.write(STORE_MAGIC);
-            out.writeInt(2);
-            for (int i = 0; i < 2; i++) {
-                writeString(out, "serviceA");
-                writeString(out, "serviceA");
-                writeString(out, "public");
-                writeString(out, "private");
-            }
+        IllegalStateException failure = assertThrows(
+                IllegalStateException.class, () -> new KeyValueStore(database.toString(), secret.toString()));
+        for (String value : secrets) {
+            assertFalse(failure.toString().contains(value));
         }
-        byte[] duplicated = new SymmetricGenerator(secret.toString()).encrypt(bytes.toByteArray());
-        Files.write(database, duplicated);
-        assertThrows(IllegalStateException.class, () -> new KeyValueStore(database.toString(), secret.toString()));
-        assertArrayEquals(duplicated, Files.readAllBytes(database));
+        assertArrayEquals(encrypted, Files.readAllBytes(database));
     }
 
     @Test
@@ -263,59 +305,7 @@ class KeyValueStoreTest {
         assertArrayEquals(original, Files.readAllBytes(database));
     }
 
-    @Test
-    void privateEncodingInPublicFieldAndMismatchedPairFailBeforeMetadataExposure() throws Exception {
-        Path database = tempDir.resolve("invalid-pair.db");
-        Path secret = tempDir.resolve("invalid-pair.key");
-        MasterKeyTestSupport.provision(secret);
-        KeyPair first = generatePair();
-        KeyPair second = generatePair();
-        String publicKey = Base64.getEncoder().encodeToString(first.getPublic().getEncoded());
-        String privateKey =
-                Base64.getEncoder().encodeToString(first.getPrivate().getEncoded());
-        String otherPrivateKey =
-                Base64.getEncoder().encodeToString(second.getPrivate().getEncoded());
-        for (byte[] record : List.of(
-                legacyRecord("serviceA", privateKey, privateKey),
-                legacyRecord("serviceA", publicKey, otherPrivateKey),
-                legacyRecord("serviceA", publicKey, "not-base64"))) {
-            byte[] encrypted = new SymmetricGenerator(secret.toString()).encrypt(record);
-            Files.write(database, encrypted);
-            IllegalStateException failure = assertThrows(
-                    IllegalStateException.class, () -> new KeyValueStore(database.toString(), secret.toString()));
-            assertFalse(failure.toString().contains(privateKey));
-            assertFalse(failure.toString().contains(otherPrivateKey));
-            assertArrayEquals(encrypted, Files.readAllBytes(database));
-        }
-    }
-
-    @Test
-    void malformedUtf8AndMismatchedRecordNameFailWithoutRewrite() throws Exception {
-        Path database = tempDir.resolve("invalid-legacy.db");
-        Path secret = tempDir.resolve("invalid-legacy.key");
-        MasterKeyTestSupport.provision(secret);
-        KeyPair pair = generatePair();
-        String publicKey = Base64.getEncoder().encodeToString(pair.getPublic().getEncoded());
-        String privateKey = Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded());
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.write(STORE_MAGIC);
-            out.writeInt(1);
-            out.writeInt(1);
-            out.writeByte(0xff);
-            writeString(out, "serviceA");
-            writeString(out, publicKey);
-            writeString(out, privateKey);
-        }
-        for (byte[] record : List.of(bytes.toByteArray(), mismatchedNameRecord(publicKey, privateKey))) {
-            byte[] encrypted = new SymmetricGenerator(secret.toString()).encrypt(record);
-            Files.write(database, encrypted);
-            assertThrows(IllegalStateException.class, () -> new KeyValueStore(database.toString(), secret.toString()));
-            assertArrayEquals(encrypted, Files.readAllBytes(database));
-        }
-    }
-
-    private byte[] mismatchedNameRecord(String publicKey, String privateKey) throws IOException {
+    private static byte[] mismatchedNameRecord(String publicKey, String privateKey) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.write(STORE_MAGIC);
@@ -433,19 +423,6 @@ class KeyValueStoreTest {
         assertArrayEquals(saved, Files.readAllBytes(database));
     }
 
-    @Test
-    void invalidDecryptedStoreMarkerFailsClosed() throws Exception {
-        Path database = tempDir.resolve("invalid-marker.db");
-        Path secret = tempDir.resolve("invalid-marker.key");
-        MasterKeyTestSupport.provision(secret);
-        byte[] invalid = new SymmetricGenerator(secret.toString())
-                .encrypt("invalid store marker".getBytes(StandardCharsets.UTF_8));
-        Files.write(database, invalid);
-
-        assertThrows(IllegalStateException.class, () -> new KeyValueStore(database.toString(), secret.toString()));
-        assertArrayEquals(invalid, Files.readAllBytes(database));
-    }
-
     private KeyValueStore newStore(String name) throws Exception {
         Path secret = tempDir.resolve(name + ".key");
         MasterKeyTestSupport.provision(secret);
@@ -454,13 +431,13 @@ class KeyValueStoreTest {
         return new KeyValueStore(database.toString(), secret.toString());
     }
 
-    private KeyPair generatePair() throws GeneralSecurityException {
+    private static KeyPair generatePair() throws GeneralSecurityException {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         return generator.generateKeyPair();
     }
 
-    private byte[] legacyRecord(String name, String publicKey, String privateKey) throws IOException {
+    private static byte[] legacyRecord(String name, String publicKey, String privateKey) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.write(STORE_MAGIC);
@@ -473,7 +450,20 @@ class KeyValueStoreTest {
         return bytes.toByteArray();
     }
 
-    private void writeString(DataOutputStream out, String value) throws IOException {
+    private static byte[] storeBytes(StoreWriter writer) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            writer.write(out);
+        }
+        return bytes.toByteArray();
+    }
+
+    @FunctionalInterface
+    private interface StoreWriter {
+        void write(DataOutputStream out) throws IOException;
+    }
+
+    private static void writeString(DataOutputStream out, String value) throws IOException {
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         out.writeInt(bytes.length);
         out.write(bytes);

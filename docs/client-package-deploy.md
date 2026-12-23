@@ -70,7 +70,3 @@ ID used for downloads and uploads.
   </activeProfiles>
 </settings>
 ```
-
-Select a published version that matches the server listed in the
-[compatibility guide](versioning.md). For the current development client, follow
-the [local build instructions](client-package.md#development-dependency).

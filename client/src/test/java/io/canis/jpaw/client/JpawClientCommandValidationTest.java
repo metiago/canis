@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -13,9 +14,13 @@ import java.io.IOException;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
 import java.util.Base64;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -34,12 +39,23 @@ class JpawClientCommandValidationTest {
         assertEquals("OK", client.set("serviceA"));
     }
 
-    @Test
-    void testSetRejectsUnexpectedResponse() throws Exception {
-        JpawClient client = new JpawClient(socketClient);
-        when(socketClient.sendCommand("|set serviceA")).thenReturn("|s>NO");
+    static Stream<Arguments> unexpectedServerResponses() {
+        return Stream.of(
+                Arguments.of("|set serviceA", "|s>NO", (ClientCall) client -> client.set("serviceA")),
+                Arguments.of("|get serviceA", "|s>ERROR: Invalid service name", (ClientCall)
+                        client -> client.get("serviceA")),
+                Arguments.of(
+                        "|del serviceA", "|s>ERROR: Delete failed", (ClientCall) client -> client.delete("serviceA")));
+    }
 
-        assertThrows(IOException.class, () -> client.set("serviceA"));
+    @ParameterizedTest(name = "{0} -> {1}")
+    @MethodSource("unexpectedServerResponses")
+    void testCommandsRejectUnexpectedServerResponses(String command, String response, ClientCall call)
+            throws Exception {
+        JpawClient client = new JpawClient(socketClient);
+        when(socketClient.sendCommand(command)).thenReturn(response);
+
+        assertThrows(IOException.class, () -> call.call(client));
     }
 
     @Test
@@ -48,14 +64,6 @@ class JpawClientCommandValidationTest {
         when(socketClient.sendCommand("|get missing")).thenReturn("|s>ERROR: Key not found");
 
         assertTrue(client.get("missing").isEmpty());
-    }
-
-    @Test
-    void testGetRejectsOtherServerErrors() throws Exception {
-        JpawClient client = new JpawClient(socketClient);
-        when(socketClient.sendCommand("|get serviceA")).thenReturn("|s>ERROR: Invalid service name");
-
-        assertThrows(IOException.class, () -> client.get("serviceA"));
     }
 
     @Test
@@ -110,11 +118,12 @@ class JpawClientCommandValidationTest {
     }
 
     @Test
-    void testDeleteRejectsServerError() throws Exception {
+    void testProtocolVersionUsesVersionCommand() throws Exception {
         JpawClient client = new JpawClient(socketClient);
-        when(socketClient.sendCommand("|del serviceA")).thenReturn("|s>ERROR: Delete failed");
+        when(socketClient.sendCommand("|version")).thenReturn("|s>CANISP/1");
 
-        assertThrows(IOException.class, () -> client.delete("serviceA"));
+        assertEquals("CANISP/1", client.protocolVersion());
+        verify(socketClient).sendCommand("|version");
     }
 
     @Test
@@ -125,17 +134,11 @@ class JpawClientCommandValidationTest {
         assertEquals("OK", client.health());
     }
 
-    @Test
-    void decryptRejectsNullDataBeforeSending() {
+    @ParameterizedTest
+    @NullAndEmptySource
+    void decryptRejectsNullOrEmptyDataBeforeSending(byte[] data) {
         JpawClient client = new JpawClient(socketClient);
-        assertThrows(IllegalArgumentException.class, () -> client.decrypt("serviceA", null));
-        verifyNoInteractions(socketClient);
-    }
-
-    @Test
-    void decryptRejectsEmptyDataBeforeSending() {
-        JpawClient client = new JpawClient(socketClient);
-        assertThrows(IllegalArgumentException.class, () -> client.decrypt("serviceA", new byte[0]));
+        assertThrows(IllegalArgumentException.class, () -> client.decrypt("serviceA", data));
         verifyNoInteractions(socketClient);
     }
 
@@ -149,19 +152,20 @@ class JpawClientCommandValidationTest {
         assertEquals("Malformed decrypted payload response from server.", error.getMessage());
     }
 
-    @Test
-    void testKeyCommandsRejectInvalidServiceNamesBeforeSending() {
-        JpawClient client = new JpawClient(socketClient);
-        String[] invalidNames = {
-            null, "", " ", "service A", "service\tA", "service\nA", "service|A", "service:A", "a".repeat(129)
-        };
+    static Stream<String> invalidServiceNames() {
+        return Stream.of(" ", "service A", "service\tA", "service\nA", "service|A", "service:A", "a".repeat(129));
+    }
 
-        for (String serviceName : invalidNames) {
-            assertRejectsInvalidServiceName(() -> client.set(serviceName));
-            assertRejectsInvalidServiceName(() -> client.get(serviceName));
-            assertRejectsInvalidServiceName(() -> client.decrypt(serviceName, new byte[] {1, 2, 3}));
-            assertRejectsInvalidServiceName(() -> client.delete(serviceName));
-        }
+    @ParameterizedTest
+    @NullAndEmptySource
+    @MethodSource("invalidServiceNames")
+    void testKeyCommandsRejectInvalidServiceNamesBeforeSending(String serviceName) {
+        JpawClient client = new JpawClient(socketClient);
+
+        assertRejectsInvalidServiceName(() -> client.set(serviceName));
+        assertRejectsInvalidServiceName(() -> client.get(serviceName));
+        assertRejectsInvalidServiceName(() -> client.decrypt(serviceName, new byte[] {1, 2, 3}));
+        assertRejectsInvalidServiceName(() -> client.delete(serviceName));
 
         verifyNoInteractions(socketClient);
     }
@@ -173,5 +177,10 @@ class JpawClientCommandValidationTest {
     @FunctionalInterface
     private interface ThrowingCall {
         void run() throws Exception;
+    }
+
+    @FunctionalInterface
+    private interface ClientCall {
+        void call(JpawClient client) throws Exception;
     }
 }

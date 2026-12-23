@@ -1,95 +1,29 @@
-# CANIS operational recovery runbook
+# CANIS Operational Recovery Runbook
 
-CANIS is an internal service on organization-managed infrastructure. Recovery is an
-operator-controlled process. CANIS provides no automatic failover, distributed recovery, or
-cloud-KMS-style replication. Use the [master-key guide](master-key.md) for key-file validation
-details and the [threat model](threat-model.md) for the trusted-host assumptions.
+CANIS does not support automatic failover or distributed recovery. If startup fails or data is corrupted, follow this manual recovery process to restore a verified `db.dat` and matching `CANIS_SECRET_KEY` pair. See the [master key guide](master-key.md) for key format/permission rules and the [threat model](threat-model.md) for host security assumptions.
 
-## Database recovery
+## 1. Database recovery steps
 
-1. Stop CANIS and keep application traffic away from the recovery instance. Record the working
-   directory, `CANIS_SECRET_KEY` path, observed error, and time of failure.
-2. Preserve the current `db.dat`, master-key file, any `db.dat.canis-recovery`, relevant logs,
-   and backup metadata in protected storage before changing live paths. Keep the database and
-   key under separate restricted access controls. Do not overwrite or discard a recovery
-   candidate during investigation.
-3. Determine the root cause: check storage availability and path changes, recent deployments,
-   interrupted writes, file ownership and permissions, and master-key replacement. Resolve the
-   underlying fault before restarting.
-4. Identify a valid encrypted database and its matching master-key file from verified backups
-   or preserved recovery candidates. Check their provenance and restore point. A key file that
-   passes format and permission checks is not necessarily the key that encrypted the database.
-5. Restore the verified pair to the intended working directory and configured key path with the
-   required ownership and access settings. Preserve any live `db.dat.canis-recovery` first, then
-   move it out of the live database directory: CANIS refuses startup while it exists there.
-   Never combine a database with an unrelated key or initialize an empty database as a shortcut.
-6. Start CANIS with application traffic still restricted. Confirm that startup accepts and
-   authenticates the database. Through the official client, decrypt an **existing encrypted test
-   envelope** created before the incident and compare the recovered plaintext with its known
-   expected value. Only after that succeeds should operators return the service to normal traffic.
-   If validation fails, stop the service and investigate the pair; do not treat startup alone as
-   proof of recovery.
+1. **Isolate and log:** Stop CANIS (which closes the store and zeroizes active off-heap private key segments) and block incoming application traffic. Note the working directory, `CANIS_SECRET_KEY` path, `CANIS_BACKUP_DIR`, exact error message, and failure timestamp.
+2. **Preserve current state:** Before modifying anything, copy `db.dat`, `master.key`, any `db.dat.canis-recovery` file, `CANIS_BACKUP_DIR` snapshots, and relevant logs to secure, restricted storage. Keep the database and key in separate locations.
+3. **Fix the root cause:** Check disk availability, storage mounts, path changes, recent deployments, interrupted writes, file ownership/permissions, and accidental key changes before restarting.
+4. **Select a matching backup pair:** Locate a verified encrypted database (from `CANIS_BACKUP_DIR` or off-host backups) and the exact `master.key` used to encrypt it. A key file with valid permissions and formatting may still be the wrong key for that database.
+5. **Restore files:** Place the verified `db.dat` and `master.key` into their configured paths with strict permissions (`0600`/`0700` on POSIX). Move any `db.dat.canis-recovery` file out of the live directory (after backing it up)—CANIS refuses to start while it exists. Never run `--init-db` to bypass a missing database.
+6. **Verify before reopening traffic:** Start CANIS with external traffic still blocked. On startup, CANIS decrypts `db.dat`, validates every stored RSA key pair, loads private keys into off-heap `MemorySegment` storage, and zeroes transient deserialization buffers. Using the official client, decrypt an **existing test envelope** created before the incident and confirm the plaintext matches its expected value. Only re-enable application traffic after decryption succeeds.
 
-## Missing database
+## 2. Missing `db.dat`, automatic snapshots & `.canis-recovery` files
 
-Normal startup rejects a missing `db.dat`. `--init-db` is for a genuinely new installation:
-it creates an empty database and cannot recover stored service keys or make existing envelopes
-decryptable. Do not use it to recover a missing database, even if the master-key file remains.
+* **Never use `--init-db` for recovery:** `--init-db` creates an empty database and cannot recover existing keys or decrypt old envelopes.
+* **Handling `db.dat.canis-recovery`:** During writes, CANIS moves the previous `db.dat` to `db.dat.canis-recovery` before moving the staged file into place. If a crash interrupts a write, `db.dat.canis-recovery` likely holds the last valid committed state. Back it up, pair it with its matching `master.key`, and follow the recovery steps above. If no valid pair exists, encrypted envelopes cannot be recovered.
+* **Using automatic snapshots:** If `db.dat` is lost or corrupted, check `CANIS_BACKUP_DIR` (default: `./backups`) for the latest `db-<epochMillis>-<seq>.dat` snapshot, pair it with its matching `master.key`, and restore it using the recovery steps above.
+* **Deleted keys & historical snapshots:** Deleting a key via `|del` removes it from the active store and immediately zeroizes its off-heap memory segment, but prior snapshots in `CANIS_BACKUP_DIR` or external backups retain the key as of when they were written.
 
-Investigate `db.dat.canis-recovery` when `db.dat` is missing after an interrupted write, or when
-startup reports recovery required and the recovery file exists. During a write, CANIS moves the
-previous database to that path before moving the new one into place. The recovery file may be a
-candidate for the previous committed state, not proof that it is current or valid. Preserve it,
-establish its matching key, and follow the database recovery sequence above. If no valid pair is
-available, existing encrypted envelopes cannot be recovered through CANIS.
+## 3. Filesystem requirements & crash testing
 
-## Filesystem requirements and crash validation
-
-Keep `db.dat`, its temporary files, and `db.dat.canis-recovery` in one directory on one
-filesystem. The filesystem must support same-directory atomic moves and access controls that
-protect the database and master key. CANIS forces staged file contents before replacement. It
-does not force directory metadata, and the two moves are not one atomic transaction. A successful
-CI run checks normal filesystem behavior; it cannot prove what survives a sudden power loss.
-
-Before accepting a new filesystem or deployment layout, validate sudden-loss behavior on a
-disposable VM with the same mount and storage configuration. Preserve a disk image before
-inspecting candidates. Record the OS, filesystem, mount or volume options, storage
-configuration, surviving paths, whether an existing encrypted envelope still decrypts, and
-whether an acknowledged new key survives. Normal startup and `--init-db` must refuse an
-unresolved recovery file. Restore a verified database with its matching master key using the
-procedure above before returning to service. The repository no longer includes a test hook for
-pausing a write at a chosen replacement step.
-
-Treat a layout as unvalidated until all three sudden-loss stages pass on that layout. Keep
-protected backups of both the database and matching key even after validation. A VM hard-off
-models sudden guest loss; deployments requiring physical host or storage power-loss guarantees
-must validate those separately.
-
-### Validation record
-
-The [2026-11-30 Linux and Windows CI run](https://github.com/metiago/canis/actions/runs/46513539411)
-passed the POSIX symlink and unwritable-directory failure cases, including sanitized failure
-logs. Those one-time POSIX cases were removed after validation. The process-crash drill was also
-retired after its test-only replacement callbacks were removed; CI no longer rehearses crashes
-at each replacement step.
-
-On 2026-11-30, the crash drill's process-halt mode ran on a local Windows NTFS volume. The
-`old-moved` check found a valid recovery file and no active database; the `new-installed` check
-found both candidates valid and startup refused the unresolved recovery file; the `returned`
-check found the acknowledged new key in the active database with no recovery file. Each check
-also verified that the original encrypted envelope remained decryptable. This is process-crash
-evidence only. Sudden VM or storage power-loss behavior and deployment-specific mount layouts
-have not yet been validated.
-
-## Master-key problems
-
-| Symptom | Operator action |
-| --- | --- |
-| Missing key file or `missing_file` | Check the configured path, mount, and protected backups. Restore the original key matched to the database; do not generate a replacement. |
-| Incorrect key file | A file may pass loader checks but fail database authentication. Find the key paired with the selected database and restore that verified pair. |
-| Replaced key file | Stop the service, preserve both versions if available, determine when replacement occurred, and restore the key paired with the database. Restart to load the corrected file. |
-| Permission or ownership failure, including `unsafe_permissions` or `unreadable_file` | Check the service identity, file and immediate-parent ownership, POSIX mode or Windows ACL, and path accessibility. Correct the deployment configuration under trusted administrative control; do not weaken access restrictions. |
-
-After any master-key correction, perform the same existing-envelope decryption check before
-returning to service. A missing, wrong, or irretrievable key cannot be reconstructed from the
-encrypted database.
+* **Same-filesystem requirement:** Keep `db.dat`, staged temp files, and `db.dat.canis-recovery` in the same directory on a single filesystem that supports atomic same-directory renames. CANIS syncs (`force(true)` / `fsync`) staged database files before atomic rename to `db.dat`, while backup snapshots in `CANIS_BACKUP_DIR` are created directly under unique filenames (`db-<epochMillis>-<seq>.dat`) with `CREATE_NEW` and synced via `force(true)` / `fsync` (no temp-file rename inside the backup directory). CANIS does not sync directory metadata across file creation or rename steps.
+* **Append-only backups (optional):** For extra protection against accidental deletion, set `CANIS_BACKUP_RETENTION=0` and apply `chattr +a` (Linux) on `CANIS_BACKUP_DIR` so CANIS can write new snapshots directly via `CREATE_NEW` + `force(true)` without renaming, deleting, or overwriting existing ones.
+* **Validating new storage layouts:** Before deploying to a new filesystem or mount setup, test sudden power-loss behavior (e.g., VM hard-off) on a disposable instance with identical storage settings:
+  1. Snapshot the disk before inspecting files after the simulated crash.
+  2. Verify that startup and `--init-db` block if a `.canis-recovery` file is left behind.
+  3. Restore the database/key pair and confirm both pre-existing envelopes decrypt and recently committed keys survive.
+  4. Document the OS, filesystem, mount options, and storage layout. Keep off-host backups of `db.dat` and `master.key` even on validated layouts.

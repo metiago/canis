@@ -15,11 +15,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
+import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class SocketClientTest {
     private static final int TOO_LARGE_RESPONSE_BYTES = 1_048_577;
@@ -114,17 +119,55 @@ class SocketClientTest {
         }
     }
 
-    @Test
-    void rejectsUntrustedServerBeforeSendingLogin() throws Exception {
-        try (var server = tls.server(true)) {
+    static Stream<Arguments> rejectedConnections() {
+        return Stream.of(
+                Arguments.of(
+                        "untrusted server", (ServerFactory) tls -> tls.server(true), "localhost", (ClientConfiguration)
+                                ClientTlsTestSupport::wrongHostTrustConfiguration),
+                Arguments.of(
+                        "expired server certificate",
+                        (ServerFactory) ClientTlsTestSupport::serverWithExpiredCertificate,
+                        "localhost",
+                        (ClientConfiguration) ClientTlsTestSupport::certificateAuthorityTrustConfiguration),
+                Arguments.of(
+                        "server certificate with wrong extended key usage",
+                        (ServerFactory) ClientTlsTestSupport::serverWithWrongUsageCertificate,
+                        "localhost",
+                        (ClientConfiguration) ClientTlsTestSupport::certificateAuthorityTrustConfiguration),
+                Arguments.of(
+                        "hostname mismatch", (ServerFactory) tls -> tls.server(true), "127.0.0.1", (ClientConfiguration)
+                                ClientTlsTestSupport::clientConfiguration),
+                Arguments.of(
+                        "untrusted client certificate",
+                        (ServerFactory) tls -> tls.server(false),
+                        "localhost",
+                        (ClientConfiguration) ClientTlsTestSupport::clientConfiguration),
+                Arguments.of(
+                        "TLS 1.2-only server",
+                        (ServerFactory) tls -> {
+                            SSLServerSocket server = tls.server(true);
+                            server.setEnabledProtocols(new String[] {"TLSv1.2"});
+                            return server;
+                        },
+                        "localhost",
+                        (ClientConfiguration) ClientTlsTestSupport::clientConfiguration));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("rejectedConnections")
+    void rejectsConnectionBeforeSendingLogin(
+            String description, ServerFactory serverFactory, String host, ClientConfiguration clientConfiguration)
+            throws Exception {
+        try (var server = serverFactory.create(tls)) {
+            TlsConfiguration configuration = clientConfiguration.create(tls);
             AtomicReference<String> received = new AtomicReference<>();
             Thread thread = new Thread(() -> acceptAndRead(server, received));
             thread.start();
             assertThrows(
                     IOException.class,
-                    () -> new SocketClient(
-                            "localhost", server.getLocalPort(), "admin", "123", tls.wrongHostTrustConfiguration()));
+                    () -> new SocketClient(host, server.getLocalPort(), "admin", "123", configuration));
             thread.join(3000);
+            assertFalse(thread.isAlive());
             assertNull(received.get());
         }
     }
@@ -148,46 +191,6 @@ class SocketClientTest {
     }
 
     @Test
-    void rejectsExpiredServerCertificateBeforeSendingLogin() throws Exception {
-        try (var server = tls.serverWithExpiredCertificate()) {
-            AtomicReference<String> received = new AtomicReference<>();
-            Thread thread = new Thread(() -> acceptAndRead(server, received));
-            thread.start();
-            assertThrows(
-                    IOException.class,
-                    () -> new SocketClient(
-                            "localhost",
-                            server.getLocalPort(),
-                            "admin",
-                            "123",
-                            tls.certificateAuthorityTrustConfiguration()));
-            thread.join(3000);
-            assertFalse(thread.isAlive());
-            assertNull(received.get());
-        }
-    }
-
-    @Test
-    void rejectsServerCertificateWithWrongExtendedKeyUsageBeforeSendingLogin() throws Exception {
-        try (var server = tls.serverWithWrongUsageCertificate()) {
-            AtomicReference<String> received = new AtomicReference<>();
-            Thread thread = new Thread(() -> acceptAndRead(server, received));
-            thread.start();
-            assertThrows(
-                    IOException.class,
-                    () -> new SocketClient(
-                            "localhost",
-                            server.getLocalPort(),
-                            "admin",
-                            "123",
-                            tls.certificateAuthorityTrustConfiguration()));
-            thread.join(3000);
-            assertFalse(thread.isAlive());
-            assertNull(received.get());
-        }
-    }
-
-    @Test
     void rejectsMalformedTrustedServerStoreBeforeConnecting() throws Exception {
         Path malformed = tempDir.resolve("malformed-trust.p12");
         Files.write(malformed, new byte[] {1, 2, 3, 4});
@@ -198,36 +201,6 @@ class SocketClientTest {
         IOException failure =
                 assertThrows(IOException.class, () -> new SocketClient("localhost", 1, "admin", "123", invalid));
         assertEquals("TLS connection could not be established.", failure.getMessage());
-    }
-
-    @Test
-    void rejectsHostnameMismatch() throws Exception {
-        try (var server = tls.server(true)) {
-            AtomicReference<String> received = new AtomicReference<>();
-            Thread thread = new Thread(() -> acceptAndRead(server, received));
-            thread.start();
-            assertThrows(
-                    IOException.class,
-                    () -> new SocketClient(
-                            "127.0.0.1", server.getLocalPort(), "admin", "123", tls.clientConfiguration()));
-            thread.join(3000);
-            assertNull(received.get());
-        }
-    }
-
-    @Test
-    void rejectsUntrustedClientCertificate() throws Exception {
-        try (var server = tls.server(false)) {
-            AtomicReference<String> received = new AtomicReference<>();
-            Thread thread = new Thread(() -> acceptAndRead(server, received));
-            thread.start();
-            assertThrows(
-                    IOException.class,
-                    () -> new SocketClient(
-                            "localhost", server.getLocalPort(), "admin", "123", tls.clientConfiguration()));
-            thread.join(3000);
-            assertNull(received.get());
-        }
     }
 
     @Test
@@ -250,22 +223,6 @@ class SocketClientTest {
             thread.join(3000);
             assertFalse(thread.isAlive());
             assertEquals(22, firstByte.get());
-        }
-    }
-
-    @Test
-    void rejectsTls12OnlyPeer() throws Exception {
-        try (var server = tls.server(true)) {
-            server.setEnabledProtocols(new String[] {"TLSv1.2"});
-            AtomicReference<String> received = new AtomicReference<>();
-            Thread thread = new Thread(() -> acceptAndRead(server, received));
-            thread.start();
-            assertThrows(
-                    IOException.class,
-                    () -> new SocketClient(
-                            "localhost", server.getLocalPort(), "admin", "123", tls.clientConfiguration()));
-            thread.join(3000);
-            assertNull(received.get());
         }
     }
 
@@ -310,6 +267,16 @@ class SocketClientTest {
         reporter.publishEntry(
                 "providerDisabledSuites", providerDisabled.isEmpty() ? "none" : String.join(",", providerDisabled));
         assertTrue(tested > 0);
+    }
+
+    @FunctionalInterface
+    private interface ServerFactory {
+        SSLServerSocket create(ClientTlsTestSupport tls) throws Exception;
+    }
+
+    @FunctionalInterface
+    private interface ClientConfiguration {
+        TlsConfiguration create(ClientTlsTestSupport tls) throws Exception;
     }
 
     private void authenticateAndWaitForClose(javax.net.ssl.SSLServerSocket server, AtomicReference<Throwable> failure) {

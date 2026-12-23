@@ -66,13 +66,22 @@ public final class TlsTestSupport {
         importCertificate("client", clientCertificate, serverTrust);
     }
 
+    int maxConnections = 100;
+    int acceptBacklog = 100;
+    int queueTimeoutMs = 100;
+    int socketTimeoutMs = 5_000;
+
     public Environment environment() {
         return new Environment(
                 "123",
                 "admin",
                 0,
                 directory.resolve("secret.key"),
-                new TlsConfiguration(serverIdentity, password, serverTrust, password));
+                new TlsConfiguration(serverIdentity, password, serverTrust, password),
+                maxConnections,
+                acceptBacklog,
+                queueTimeoutMs,
+                socketTimeoutMs);
     }
 
     public SSLContext clientContext() throws Exception {
@@ -90,6 +99,10 @@ public final class TlsTestSupport {
     }
 
     public Environment environmentTrustingCertificateAuthority() throws Exception {
+        int maxConnections = 100;
+        int acceptBacklog = 100;
+        int queueTimeoutMs = 100;
+        int socketTimeoutMs = 5_000;
         ensureCertificateAuthority();
         Environment original = environment();
         return new Environment(
@@ -97,7 +110,11 @@ public final class TlsTestSupport {
                 original.username(),
                 original.port(),
                 original.secretKeyPath(),
-                new TlsConfiguration(serverIdentity, password, certificateAuthorityTrust, password));
+                new TlsConfiguration(serverIdentity, password, certificateAuthorityTrust, password),
+                maxConnections,
+                acceptBacklog,
+                queueTimeoutMs,
+                socketTimeoutMs);
     }
 
     public SSLContext validCaSignedClientContext() throws Exception {

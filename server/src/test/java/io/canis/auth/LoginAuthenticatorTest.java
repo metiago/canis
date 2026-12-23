@@ -1,111 +1,80 @@
 package io.canis.auth;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
-import io.canis.models.LoginCredentials;
 import io.canis.net.BoundedLineReader;
-import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.StringReader;
+import java.io.*;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.X509Certificate;
 import java.util.Optional;
-import org.junit.jupiter.api.Test;
+import java.util.stream.Stream;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
+import javax.security.auth.x500.X500Principal;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class LoginAuthenticatorTest {
+    private final LoginAuthenticator authenticator = new LoginAuthenticator("user", "secret");
 
-    private final LoginAuthenticator authenticator = new LoginAuthenticator("serviceA", "secret");
-
-    @Test
-    void parsesLoginCredentials() {
-        Optional<LoginCredentials> credentials = LoginAuthenticator.parseLoginCredentials("|login serviceA:secret");
-
-        assertTrue(credentials.isPresent());
-        assertEquals("serviceA", credentials.get().username());
-        assertEquals("secret", credentials.get().password());
+    static Stream<Arguments> authenticationCases() {
+        String validLogin = "|login user:secret\n";
+        return Stream.of(
+                Arguments.of(
+                        "valid credentials and certificate CN",
+                        validLogin,
+                        "CN=app-a",
+                        Optional.of("app-a"),
+                        "Authentication successful"),
+                Arguments.of(
+                        "certificate without CN", validLogin, "O=example", Optional.empty(), "Authentication failed"),
+                Arguments.of("empty certificate CN", validLogin, "CN=", Optional.empty(), "Authentication failed"),
+                Arguments.of(
+                        "invalid certificate CN", validLogin, "CN=app a", Optional.empty(), "Authentication failed"),
+                Arguments.of(
+                        "wrong credentials",
+                        "|login user:wrong\n",
+                        "CN=app-a",
+                        Optional.empty(),
+                        "Authentication failed"),
+                Arguments.of("missing login", "|health\n", "CN=app-a", Optional.empty(), "Authentication failed"),
+                Arguments.of(
+                        "oversized login",
+                        "|login " + "x".repeat(BoundedLineReader.MAX_LINE_CHARS) + "\n",
+                        "CN=app-a",
+                        Optional.empty(),
+                        "Request too large"));
     }
 
-    @Test
-    void allowsColonInPassword() {
-        Optional<LoginCredentials> credentials =
-                LoginAuthenticator.parseLoginCredentials("|login serviceA:secret:with:colons");
-
-        assertTrue(credentials.isPresent());
-        assertEquals("serviceA", credentials.get().username());
-        assertEquals("secret:with:colons", credentials.get().password());
-    }
-
-    @Test
-    void rejectsMissingCredentials() {
-        assertFalse(LoginAuthenticator.parseLoginCredentials(null).isPresent());
-        assertFalse(LoginAuthenticator.parseLoginCredentials("|login").isPresent());
-        assertFalse(LoginAuthenticator.parseLoginCredentials("|login ").isPresent());
-        assertFalse(LoginAuthenticator.parseLoginCredentials("|login serviceA").isPresent());
-    }
-
-    @Test
-    void rejectsEmptyUsernameOrPassword() {
-        assertFalse(LoginAuthenticator.parseLoginCredentials("|login :secret").isPresent());
-        assertFalse(LoginAuthenticator.parseLoginCredentials("|login serviceA:").isPresent());
-        assertFalse(
-                LoginAuthenticator.parseLoginCredentials("|login serviceA:   ").isPresent());
-    }
-
-    @Test
-    void rejectsInvalidLoginCommand() {
-        assertFalse(LoginAuthenticator.parseLoginCredentials("|health").isPresent());
-        assertFalse(LoginAuthenticator.parseLoginCredentials("|loginserviceA:secret")
-                .isPresent());
-    }
-
-    @Test
-    void authenticatesAndReturnsServiceIdentity() throws Exception {
-        assertAuthentication("|login serviceA:secret\n", Optional.of("serviceA"), "Authentication successful");
-    }
-
-    @Test
-    void rejectsWrongCredentials() throws Exception {
-        assertAuthentication("|login serviceA:wrong\n", Optional.empty(), "Authentication failed");
-    }
-
-    @Test
-    void rejectsOtherUsernameWithSamePassword() throws Exception {
-        assertAuthentication("|login otherService:secret\n", Optional.empty(), "Authentication failed");
-    }
-
-    @Test
-    void rejectsMalformedLogin() throws Exception {
-        assertAuthentication("|login serviceA\n", Optional.empty(), "Invalid input format");
-    }
-
-    @Test
-    void requiresLoginAsFirstCommand() throws Exception {
-        assertAuthentication("|health\n", Optional.empty(), "Authentication failed");
-    }
-
-    @Test
-    void rejectsOversizedLoginRequest() throws Exception {
-        String input = "|login " + "x".repeat(BoundedLineReader.MAX_LINE_CHARS) + "\n";
-        assertAuthentication(input, Optional.empty(), "Request too large");
-    }
-
-    private void assertAuthentication(String input, Optional<String> expectedIdentity, String expectedResponse)
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("authenticationCases")
+    void authenticatesOnlyValidLoginWithValidCertificateCn(
+            String description, String input, String subject, Optional<String> expected, String response)
             throws Exception {
-        var in = new BufferedReader(new StringReader(input));
-        var response = new ByteArrayOutputStream();
-        var out = new DataOutputStream(response);
+        assertAuthentication(input, subject, expected, response);
+    }
 
-        Optional<String> identity = authenticator.authenticate(new InetSocketAddress("localhost", 12345), in, out);
+    private void assertAuthentication(String input, String subject, Optional<String> expected, String response)
+            throws Exception {
+        SSLSocket socket = mock(SSLSocket.class);
+        when(socket.getRemoteSocketAddress()).thenReturn(new InetSocketAddress("127.0.0.1", 12345));
+        SSLSession session = mock(SSLSession.class);
+        X509Certificate certificate = mock(X509Certificate.class);
+        when(socket.getSession()).thenReturn(session);
+        when(session.getPeerCertificates()).thenReturn(new X509Certificate[] {certificate});
+        when(certificate.getSubjectX500Principal()).thenReturn(new X500Principal(subject));
 
-        assertEquals(expectedIdentity, identity);
-        var wireResponse = new DataInputStream(new ByteArrayInputStream(response.toByteArray()));
-        int length = wireResponse.readInt();
-        assertEquals(expectedResponse, new String(wireResponse.readNBytes(length), StandardCharsets.UTF_8));
-        assertEquals(-1, wireResponse.read());
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        Optional<String> actual = authenticator.authenticate(
+                socket, new BufferedReader(new StringReader(input)), new DataOutputStream(bytes));
+        assertEquals(expected, actual);
+        try (DataInputStream wire = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            int length = wire.readInt();
+            assertEquals(response, new String(wire.readNBytes(length), StandardCharsets.UTF_8));
+            assertEquals(-1, wire.read());
+        }
     }
 }

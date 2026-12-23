@@ -6,6 +6,11 @@ import java.util.Map;
 
 public final class EnvironmentLoader {
 
+    public static final int DEFAULT_MAX_CONNECTIONS = 64;
+    public static final int DEFAULT_ACCEPT_BACKLOG = 50;
+    public static final int DEFAULT_QUEUE_TIMEOUT_MS = 250;
+    public static final int DEFAULT_SOCKET_TIMEOUT_MS = 30_000;
+
     private EnvironmentLoader() {}
 
     public static Environment loadEnvironment() {
@@ -22,7 +27,22 @@ public final class EnvironmentLoader {
                 require(environment, "CANIS_TLS_KEYSTORE_PASSWORD"),
                 parsePath(require(environment, "CANIS_TLS_TRUSTSTORE"), "TLS store"),
                 require(environment, "CANIS_TLS_TRUSTSTORE_PASSWORD"));
-        return new Environment(password, username, port, secretKeyPath, tls);
+
+        int maxConnections = parsePositiveInt(environment, "CANIS_MAX_CONNECTIONS", DEFAULT_MAX_CONNECTIONS);
+        int acceptBacklog = parsePositiveInt(environment, "CANIS_ACCEPT_BACKLOG", DEFAULT_ACCEPT_BACKLOG);
+        int queueTimeoutMs = parseNonNegativeInt(environment, "CANIS_QUEUE_TIMEOUT_MS", DEFAULT_QUEUE_TIMEOUT_MS);
+        int socketTimeoutMs = parsePositiveInt(environment, "CANIS_SOCKET_TIMEOUT_MS", DEFAULT_SOCKET_TIMEOUT_MS);
+
+        return new Environment(
+                password,
+                username,
+                port,
+                secretKeyPath,
+                tls,
+                maxConnections,
+                acceptBacklog,
+                queueTimeoutMs,
+                socketTimeoutMs);
     }
 
     private static Path parsePath(String value, String label) {
@@ -50,6 +70,38 @@ public final class EnvironmentLoader {
             return port;
         } catch (NumberFormatException e) {
             throw new IllegalStateException("Invalid port number; expected a numeric value.");
+        }
+    }
+
+    private static int parsePositiveInt(Map<String, String> environment, String name, int defaultValue) {
+        String raw = environment.get(name);
+        if (raw == null || raw.isBlank()) {
+            return defaultValue;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value <= 0) {
+                throw new IllegalStateException("Invalid " + name + "; expected a positive integer.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("Invalid " + name + "; expected a numeric value.");
+        }
+    }
+
+    private static int parseNonNegativeInt(Map<String, String> environment, String name, int defaultValue) {
+        String raw = environment.get(name);
+        if (raw == null || raw.isBlank()) {
+            return defaultValue;
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 0) {
+                throw new IllegalStateException("Invalid " + name + "; expected a non-negative integer.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("Invalid " + name + "; expected a numeric value.");
         }
     }
 }

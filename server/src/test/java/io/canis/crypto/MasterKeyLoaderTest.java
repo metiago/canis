@@ -1,6 +1,7 @@
 package io.canis.crypto;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,8 +29,12 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.EnumSet;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 
 class MasterKeyLoaderTest {
@@ -53,19 +58,36 @@ class MasterKeyLoaderTest {
         }
     }
 
-    @Test
-    void rejectsMissingPathFileAndDirectoryWithoutCreatingAKey() {
-        Path missing = tempDir.resolve("missing.key");
-        assertFailure(null, "missing_path");
-        assertFailure(" ", "missing_path");
-        assertFailure("secret" + (char) 0 + "path", "invalid_path");
-        assertFailure(missing.toString(), "missing_file");
-        assertFailure(tempDir.toString(), "not_regular_file");
-        assertFalse(Files.exists(missing));
+    static Stream<Arguments> unusableLocations() {
+        return Stream.of(
+                Arguments.of("null path", (KeyLocation) directory -> null, "missing_path"),
+                Arguments.of("blank path", (KeyLocation) directory -> " ", "missing_path"),
+                Arguments.of("path with NUL", (KeyLocation) directory -> "secret" + (char) 0 + "path", "invalid_path"),
+                Arguments.of(
+                        "missing file",
+                        (KeyLocation)
+                                directory -> directory.resolve("missing.key").toString(),
+                        "missing_file"),
+                Arguments.of("directory", (KeyLocation) Path::toString, "not_regular_file"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unusableLocations")
+    void rejectsUnusableLocationWithoutCreatingAKey(String description, KeyLocation location, String category)
+            throws Exception {
+        assertFailure(location.resolve(tempDir), category);
+        try (Stream<Path> created = Files.list(tempDir)) {
+            assertEquals(0, created.count());
+        }
+    }
+
+    @FunctionalInterface
+    private interface KeyLocation {
+        String resolve(Path directory);
     }
 
     @Test
-    void rejectsInvalidEncodingLengthAndOversizedFileWithoutLeakingContent() throws Exception {
+    void rejectsInvalidEncodingWithoutLeakingContent() throws Exception {
         Path key = tempDir.resolve("master.key");
         MasterKeyTestSupport.provision(key);
         Files.writeString(key, "SECRET_SENTINEL_NOT_BASE64!", StandardCharsets.US_ASCII);
@@ -84,14 +106,22 @@ class MasterKeyLoaderTest {
         assertFalse(appender.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
                 .anyMatch(message -> message.contains("SECRET_SENTINEL") || message.contains(key.toString())));
+    }
 
-        Files.writeString(key, Base64.getEncoder().encodeToString(new byte[15]), StandardCharsets.US_ASCII);
-        assertFailure(key.toString(), "invalid_format");
+    static Stream<Arguments> invalidKeyContents() {
+        return Stream.of(
+                Arguments.of("15-byte key", Base64.getEncoder().encodeToString(new byte[15])),
+                Arguments.of("oversized file", " ".repeat(257)),
+                Arguments.of("empty file", ""));
+    }
 
-        Files.writeString(key, " ".repeat(257), StandardCharsets.US_ASCII);
-        assertFailure(key.toString(), "invalid_format");
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidKeyContents")
+    void rejectsInvalidKeyContent(String description, String content) throws Exception {
+        Path key = tempDir.resolve("master.key");
+        MasterKeyTestSupport.provision(key);
+        Files.writeString(key, content, StandardCharsets.US_ASCII);
 
-        Files.writeString(key, "", StandardCharsets.US_ASCII);
         assertFailure(key.toString(), "invalid_format");
     }
 

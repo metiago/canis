@@ -2,7 +2,6 @@ package io.canis.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import io.canis.MasterKeyTestSupport;
 import io.canis.Server;
@@ -15,7 +14,12 @@ import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.concurrent.CountDownLatch;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,10 +32,6 @@ public class SocketTest {
 
     private static TlsTestSupport tls;
     private static Server server;
-
-    CountDownLatch latch = new CountDownLatch(3);
-    Exception[] exceptions = new Exception[3];
-    AssertionError[] assertionErrors = new AssertionError[3];
 
     @BeforeAll
     static void serverStart() throws Exception {
@@ -60,18 +60,6 @@ public class SocketTest {
     }
 
     @Test
-    void testLoginOK() throws Exception {
-        var resp = sendCommand(String.format("|login %s:%s", username(), password()));
-        assertEquals("Authentication successful", resp);
-    }
-
-    @Test
-    void testInvalidCommandError() throws Exception {
-        var resp = sendCommand("|health");
-        assertEquals("Authentication failed", resp);
-    }
-
-    @Test
     void testMalformedLoginError() throws Exception {
         var resp = sendCommand("|login");
         assertEquals("Invalid input format", resp);
@@ -79,65 +67,18 @@ public class SocketTest {
 
     @Test
     public void testMultipleThreadOK() throws Exception {
-
-        var t1 = new Thread(() -> {
-            try {
-                String resp = sendAuthenticatedCommand("|health");
-                assertEquals("|s>OK", resp);
-            } catch (AssertionError e) {
-                assertionErrors[0] = e;
-            } catch (Exception e) {
-                exceptions[0] = e;
-            } finally {
-                latch.countDown();
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+        try {
+            List<Callable<String>> requests = Collections.nCopies(3, () -> sendAuthenticatedCommand("|health"));
+            for (Future<String> response : executor.invokeAll(requests)) {
+                assertEquals("|s>OK", response.get());
             }
-        });
-
-        var t2 = new Thread(() -> {
-            try {
-                String resp = sendAuthenticatedCommand(String.format("|set %s", "appKey"));
-                assertEquals("|s>OK", resp);
-            } catch (AssertionError e) {
-                assertionErrors[1] = e;
-            } catch (Exception e) {
-                exceptions[1] = e;
-            } finally {
-                latch.countDown();
-            }
-        });
-
-        var t3 = new Thread(() -> {
-            try {
-                String resp = sendAuthenticatedCommand(String.format("|set %s", "appKey2"));
-                assertEquals("|s>OK", resp);
-            } catch (AssertionError e) {
-                assertionErrors[2] = e;
-            } catch (Exception e) {
-                exceptions[2] = e;
-            } finally {
-                latch.countDown();
-            }
-        });
-
-        t1.start();
-        t2.start();
-        t3.start();
-
-        latch.await();
-
-        for (AssertionError error : assertionErrors) {
-            if (error != null) {
-                fail("Test failed: " + error.getMessage());
-            }
+        } finally {
+            executor.shutdownNow();
         }
 
-        for (Exception e : exceptions) {
-            if (e != null) {
-                fail("Test failed: " + e.getMessage());
-            }
-        }
-
-        String resp = sendAuthenticatedCommand(String.format("|get %s", "appKey"));
+        assertEquals("|s>OK", sendAuthenticatedCommand("|set client"));
+        String resp = sendAuthenticatedCommand("|get client");
         assertTrue(resp.matches("\\|s>[A-Za-z0-9+/]+={0,2}"));
     }
 

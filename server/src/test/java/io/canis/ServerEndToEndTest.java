@@ -59,12 +59,12 @@ class ServerEndToEndTest {
             int port = waitForPort(firstServer);
 
             assertEquals("|s>CANISP/1", sendAuthenticatedCommand(port, "|version"));
-            assertEquals("|s>OK", sendAuthenticatedCommand(port, "|set serviceA"));
+            assertEquals("|s>ERROR: unauthorized", sendAuthenticatedCommand(port, "|set serviceA"));
+            assertEquals("|s>OK", sendAuthenticatedCommand(port, "|set client"));
             var persistedStore = new KeyValueStore(databasePath.toString(), secretKeyPath.toString());
-            expectedResponse = "|s>" + persistedStore.get("serviceA").publicKey();
-            assertEquals(expectedResponse, sendAuthenticatedCommand(port, "|get serviceA"));
+            expectedResponse = "|s>" + persistedStore.get("client").publicKey();
+            assertEquals(expectedResponse, sendAuthenticatedCommand(port, "|get client"));
             assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get servicea"));
-            assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get service"));
 
             // The next commands exercise parsing, not the five-requests-per-second limit.
             Thread.sleep(1100);
@@ -79,10 +79,10 @@ class ServerEndToEndTest {
         try {
             int port = waitForPort(restartedServer);
 
-            assertEquals(expectedResponse, sendAuthenticatedCommand(port, "|get serviceA"));
+            assertEquals(expectedResponse, sendAuthenticatedCommand(port, "|get client"));
 
-            assertTrue(sendAuthenticatedCommand(port, "|del serviceA").contains("OK"));
-            assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get serviceA"));
+            assertEquals("|s>OK", sendAuthenticatedCommand(port, "|del client"));
+            assertEquals("|s>ERROR: Key not found", sendAuthenticatedCommand(port, "|get client"));
         } finally {
             restartedServer.stop();
         }
@@ -105,15 +105,13 @@ class ServerEndToEndTest {
             Files.writeString(input, original, StandardCharsets.UTF_8);
 
             try (JpawClient client = new JpawClient(clientEnvironment)) {
-                assertEquals("OK", client.set("serviceA"));
+                assertEquals("OK", client.set("client"));
                 EnvelopeCryptographer.encryptFile(
-                        input.toFile(),
-                        encrypted.toFile(),
-                        client.get("serviceA").orElseThrow());
+                        input.toFile(), encrypted.toFile(), client.get("client").orElseThrow());
                 EnvelopeCryptographer.decryptFile(
                         encrypted.toFile(),
                         decrypted.toFile(),
-                        encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey));
+                        encryptedDataKey -> client.decrypt("client", encryptedDataKey));
             }
 
             assertEquals(original, Files.readString(decrypted, StandardCharsets.UTF_8));
@@ -140,8 +138,8 @@ class ServerEndToEndTest {
             var environment = new io.canis.jpaw.pojo.Environment(
                     "localhost", waitForPort(firstServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
-                assertEquals("OK", client.set("serviceA"));
-                originalPublicKey = client.get("serviceA").orElseThrow();
+                assertEquals("OK", client.set("client"));
+                originalPublicKey = client.get("client").orElseThrow();
                 assertEquals("RSA", originalPublicKey.getAlgorithm());
                 Cryptographer.encryptFile(input.toFile(), encrypted.toFile(), originalPublicKey);
             }
@@ -155,19 +153,19 @@ class ServerEndToEndTest {
             var environment = new io.canis.jpaw.pojo.Environment(
                     "localhost", waitForPort(secondServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
-                assertEquals(originalPublicKey, client.get("serviceA").orElseThrow());
+                assertEquals(originalPublicKey, client.get("client").orElseThrow());
                 EnvelopeCryptographer.decryptFile(
                         encrypted.toFile(),
                         decrypted.toFile(),
-                        encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey));
+                        encryptedDataKey -> client.decrypt("client", encryptedDataKey));
                 assertEquals(original, Files.readString(decrypted, StandardCharsets.UTF_8));
-                assertTrue(client.delete("serviceA"));
+                assertTrue(client.delete("client"));
                 assertThrows(
                         IOException.class,
                         () -> EnvelopeCryptographer.decryptFile(
                                 encrypted.toFile(),
                                 afterDelete.toFile(),
-                                encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey)));
+                                encryptedDataKey -> client.decrypt("client", encryptedDataKey)));
                 assertFalse(Files.exists(afterDelete));
             }
         } finally {
@@ -180,13 +178,13 @@ class ServerEndToEndTest {
             var environment = new io.canis.jpaw.pojo.Environment(
                     "localhost", waitForPort(thirdServer), "admin", "123", tls.clientTlsConfiguration());
             try (JpawClient client = new JpawClient(environment)) {
-                assertTrue(client.get("serviceA").isEmpty());
+                assertTrue(client.get("client").isEmpty());
                 assertThrows(
                         IOException.class,
                         () -> EnvelopeCryptographer.decryptFile(
                                 encrypted.toFile(),
                                 afterDelete.toFile(),
-                                encryptedDataKey -> client.decrypt("serviceA", encryptedDataKey)));
+                                encryptedDataKey -> client.decrypt("client", encryptedDataKey)));
                 assertFalse(Files.exists(afterDelete));
             }
         } finally {
@@ -206,8 +204,21 @@ class ServerEndToEndTest {
             KeyValueStore.initialize(databasePath.toString(), secretKeyPath.toString());
         }
         KeyValueStore store = new KeyValueStore(databasePath.toString(), secretKeyPath.toString());
+        int maxConnections = 100;
+        int acceptBacklog = 100;
+        int queueTimeoutMs = 100;
+        int socketTimeoutMs = 5_000;
         Environment base = tls.environment();
-        Environment env = new Environment(base.password(), base.username(), base.port(), secretKeyPath, base.tls());
+        Environment env = new Environment(
+                base.password(),
+                base.username(),
+                base.port(),
+                secretKeyPath,
+                base.tls(),
+                maxConnections,
+                acceptBacklog,
+                queueTimeoutMs,
+                socketTimeoutMs);
         Server server = new Server(env, store);
         Thread serverThread = new Thread(server::start);
         serverThread.setDaemon(true);

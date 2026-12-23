@@ -1,22 +1,25 @@
 package io.canis.auth;
 
+import static io.canis.handlers.Cert.extractClientCn;
 import static io.canis.handlers.Command.LOGIN;
 
 import io.canis.audit.AuditEvent;
 import io.canis.audit.AuditEvent.FailureCategory;
-import io.canis.models.LoginCredentials;
 import io.canis.net.BoundedLineReader;
 import io.canis.net.BoundedLineReader.LineTooLongException;
+import io.canis.protocol.ServiceNameValidator;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import javax.net.ssl.SSLSocket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class LoginAuthenticator {
+
+    private record LoginCredentials(String username, String password) {}
 
     private static final Logger logger = LoggerFactory.getLogger(LoginAuthenticator.class);
 
@@ -28,8 +31,8 @@ public final class LoginAuthenticator {
         this.configuredPassword = password;
     }
 
-    public Optional<String> authenticate(SocketAddress remoteAddress, BufferedReader in, DataOutputStream out)
-            throws IOException {
+    public Optional<String> authenticate(SSLSocket socket, BufferedReader in, DataOutputStream out) throws IOException {
+        var remoteAddress = socket.getRemoteSocketAddress();
         String input;
         try {
             input = BoundedLineReader.readLine(in);
@@ -59,10 +62,23 @@ public final class LoginAuthenticator {
         var password = credentials.get().password();
 
         if (isCredentialValid(username, password)) {
+            String cn;
+            try {
+                cn = extractClientCn(socket);
+                if (!ServiceNameValidator.isValid(cn)) {
+                    throw new IllegalArgumentException("Invalid client certificate CN");
+                }
+            } catch (Exception e) {
+                logger.warn("Authentication failed: invalid client certificate CN from {}", remoteAddress);
+                AuditEvent.authenticationFailed(remoteAddress, FailureCategory.INVALID_CREDENTIALS);
+                sendResponse(out, "Authentication failed");
+                return Optional.empty();
+            }
+
             logger.info("Authentication successful");
             AuditEvent.authenticationSucceeded(username, remoteAddress);
             sendResponse(out, "Authentication successful");
-            return Optional.of(username);
+            return Optional.of(cn);
         }
 
         logger.info("Authentication failed: invalid credentials");

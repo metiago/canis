@@ -7,6 +7,7 @@ import io.canis.config.Environment;
 import io.canis.config.TlsCipherPolicy;
 import io.canis.config.TlsContextFactory;
 import io.canis.handlers.ClientHandler;
+import io.canis.net.ConnectionLimiter;
 import io.canis.store.KeyValueStore;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
@@ -20,6 +21,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
@@ -31,7 +33,6 @@ import org.slf4j.LoggerFactory;
 public class Server {
 
     private static final Logger logger = LoggerFactory.getLogger(Server.class);
-    private static final int SOCKET_TIMEOUT_MS = 30_000;
     private static final int SHUTDOWN_TIMEOUT_SECONDS = 5;
 
     private final ExecutorService executorService;
@@ -43,6 +44,10 @@ public class Server {
     private final SSLContext tlsContext;
     private volatile boolean running;
     private volatile ServerSocket serverSocket;
+
+    private final ConnectionLimiter connectionLimiter;
+    private final int acceptBacklog;
+    private final int socketTimeoutMs;
 
     public Server() {
         this(loadEnvironment(), Path.of("db.dat"));
@@ -63,28 +68,49 @@ public class Server {
         this.store = store;
         this.tlsContext = TlsContextFactory.create(env.tls());
         this.executorService = Executors.newVirtualThreadPerTaskExecutor();
+
+        this.acceptBacklog = env.acceptBacklog();
+        this.socketTimeoutMs = env.socketTimeoutMs();
+        this.connectionLimiter = new ConnectionLimiter(env.maxConnections(), env.queueTimeoutMs());
     }
 
     public void start() {
+
         try {
             store.verifyConfiguration(secretKeyPath);
             store.ensureHealthy();
         } catch (RuntimeException e) {
             shutdownExecutor();
+            store.close();
             throw e;
         }
+
         running = true;
-        try (SSLServerSocket boundServerSocket =
+
+        try (var boundServerSocket =
                 (SSLServerSocket) tlsContext.getServerSocketFactory().createServerSocket()) {
+
             TlsCipherPolicy.configure(boundServerSocket);
             boundServerSocket.setNeedClientAuth(true);
-            boundServerSocket.bind(new InetSocketAddress(this.port));
+            boundServerSocket.bind(new InetSocketAddress(this.port), this.acceptBacklog);
             this.serverSocket = boundServerSocket;
+
             logger.info("TLS server is listening on port {}", boundServerSocket.getLocalPort());
+
             while (running) {
                 try {
                     SSLSocket socket = (SSLSocket) boundServerSocket.accept();
-                    executorService.submit(() -> handleConnection(socket));
+                    Optional<ConnectionLimiter.Permit> permit = connectionLimiter.tryAcquire();
+                    if (permit.isEmpty()) {
+                        closeQuietly(socket);
+                        continue;
+                    }
+                    try {
+                        executorService.submit(() -> handleConnection(socket, permit.get()));
+                    } catch (RejectedExecutionException e) {
+                        permit.get().close();
+                        closeQuietly(socket);
+                    }
                 } catch (SocketException e) {
                     if (running) {
                         logger.error("TLS server accept failed");
@@ -106,6 +132,7 @@ public class Server {
             running = false;
             serverSocket = null;
             shutdownExecutor();
+            store.close();
         }
     }
 
@@ -129,18 +156,17 @@ public class Server {
         return currentServerSocket.getLocalPort();
     }
 
-    private void handleConnection(SSLSocket socket) {
-        try {
+    private void handleConnection(SSLSocket socket, ConnectionLimiter.Permit permit) {
+        try (permit) {
             store.ensureHealthy();
-            socket.setSoTimeout(SOCKET_TIMEOUT_MS);
+            socket.setSoTimeout(this.socketTimeoutMs);
             TlsCipherPolicy.configure(socket);
             socket.setNeedClientAuth(true);
             socket.startHandshake();
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
 
-            Optional<String> serviceIdentity =
-                    loginAuthenticator.authenticate(socket.getRemoteSocketAddress(), in, out);
+            Optional<String> serviceIdentity = loginAuthenticator.authenticate(socket, in, out);
             if (serviceIdentity.isPresent()) {
                 new ClientHandler(socket, in, out, store, serviceIdentity.get()).run();
             } else {
@@ -198,6 +224,8 @@ public class Server {
         if (args.length != 0) {
             throw new IllegalArgumentException("Usage: Server [--init-db]");
         }
-        new Server().start();
+        Server server = new Server();
+        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "canis-shutdown"));
+        server.start();
     }
 }

@@ -9,11 +9,21 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
 import java.security.spec.MGF1ParameterSpec;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
+import java.util.Base64;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -24,6 +34,10 @@ import javax.crypto.spec.SecretKeySpec;
 
 public class Cryptographer {
 
+    private static final String RSA_ALGORITHM = "RSA";
+    private static final int RSA_KEY_SIZE_BITS = 2048;
+    private static final String RSA_SIGNATURE_ALGORITHM = "SHA256withRSA";
+    private static final byte[] RSA_KEY_PAIR_PROOF = "CANISDB1".getBytes(StandardCharsets.US_ASCII);
     private static final String RSA_OAEP_TRANSFORMATION = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding";
     private static final String AES_ALGORITHM = "AES";
     private static final String AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding";
@@ -35,6 +49,52 @@ public class Cryptographer {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final OAEPParameterSpec RSA_OAEP_PARAMETER_SPEC =
             new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT);
+
+    public static KeyPair generateRsaKeyPair() throws NoSuchAlgorithmException {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance(RSA_ALGORITHM);
+        generator.initialize(RSA_KEY_SIZE_BITS);
+        return generator.generateKeyPair();
+    }
+
+    public static void validateRsaKeyPair(String publicEncoding, byte[] rawPrivateKey) throws IOException {
+        byte[] publicBytes = null;
+        byte[] canonicalPrivateBytes = null;
+        try {
+            if (publicEncoding == null || rawPrivateKey == null) {
+                throw new IOException("Invalid CANIS store RSA key pair");
+            }
+            publicBytes = Base64.getDecoder().decode(publicEncoding);
+            KeyFactory factory = KeyFactory.getInstance(RSA_ALGORITHM);
+            PublicKey publicKey = factory.generatePublic(new X509EncodedKeySpec(publicBytes));
+            PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(rawPrivateKey));
+            canonicalPrivateBytes = privateKey.getEncoded();
+            if (!(publicKey instanceof RSAPublicKey rsaPublic)
+                    || !(privateKey instanceof RSAPrivateKey rsaPrivate)
+                    || !rsaPublic.getModulus().equals(rsaPrivate.getModulus())
+                    || !Arrays.equals(publicBytes, publicKey.getEncoded())
+                    || !Arrays.equals(rawPrivateKey, canonicalPrivateBytes)) {
+                throw new IOException("Invalid CANIS store RSA key pair");
+            }
+            Signature proof = Signature.getInstance(RSA_SIGNATURE_ALGORITHM);
+            proof.initSign(privateKey);
+            proof.update(RSA_KEY_PAIR_PROOF);
+            byte[] signature = proof.sign();
+            proof.initVerify(publicKey);
+            proof.update(RSA_KEY_PAIR_PROOF);
+            if (!proof.verify(signature)) {
+                throw new IOException("Invalid CANIS store RSA key pair");
+            }
+        } catch (GeneralSecurityException | IllegalArgumentException e) {
+            throw new IOException("Invalid CANIS store RSA key pair");
+        } finally {
+            if (publicBytes != null) {
+                Arrays.fill(publicBytes, (byte) 0);
+            }
+            if (canonicalPrivateBytes != null) {
+                Arrays.fill(canonicalPrivateBytes, (byte) 0);
+            }
+        }
+    }
 
     public static byte[] decrypt(byte[] inputBytes, PrivateKey privateKey) throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance(RSA_OAEP_TRANSFORMATION);

@@ -8,7 +8,8 @@ public enum ProtocolError {
     SERVICE_ALREADY_EXISTS("SERVICE_ALREADY_EXISTS", "Service already exists"),
     KEY_NOT_FOUND("KEY_NOT_FOUND", "Key not found"),
     DECRYPTION_FAILED("DECRYPTION_FAILED", "Decryption failed"),
-    SERVICE_UNAVAILABLE("SERVICE_UNAVAILABLE", "Service temporarily unavailable");
+    SERVICE_UNAVAILABLE("SERVICE_UNAVAILABLE", "Service temporarily unavailable"),
+    UNAUTHORIZED("UNAUTHORIZED", "unauthorized");
 
     private final String code;
     private final String message;
