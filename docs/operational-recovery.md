@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 # CANIS operational recovery runbook
 
 CANIS is an internal service on organization-managed infrastructure. Recovery is an
@@ -64,3 +65,29 @@ Treat a layout as unvalidated until all three sudden-loss stages pass on that la
 protected backups of both the database and matching key even after validation. A VM hard-off
 models sudden guest loss; deployments requiring physical host or storage power-loss guarantees
 must validate those separately.
+=======
+# Operational Recovery Runbook
+
+CANIS does not perform automatic failover or self-healing. Recovery requires operator intervention to restore a verified `db.dat` and matching `CANIS_SECRET_KEY` pair. See the [master-key guide](master-key.md) for key permissions and the [threat model](threat-model.md) for host assumptions.
+
+## 1. Database Recovery Procedure
+
+1. **Isolate & record:** Stop CANIS and block client traffic. Note the working directory, `CANIS_SECRET_KEY` path, `CANIS_BACKUP_DIR`, and error message.
+2. **Preserve evidence:** Copy the current `db.dat`, `db.dat.canis-recovery` (if present), `CANIS_BACKUP_DIR` snapshots, `master.key`, and logs to a separate restricted location before modifying live files.
+3. **Fix root cause:** Check disk space, storage mounts, path changes, file ownership/permissions, or accidental key rotation before restarting.
+4. **Select a verified pair:** Pick a valid encrypted database (from `CANIS_BACKUP_DIR` or external backups) and its **exact matching `master.key`**. A key that passes format checks is not guaranteed to match the database.
+5. **Restore & clean up:** Place the verified `db.dat` and `master.key` in their configured paths with `0600`/`0700` permissions. Remove `db.dat.canis-recovery` from the live directory (CANIS refuses to start while it exists).
+6. **Verify before opening traffic:** Start CANIS with client traffic still blocked. Using the official client, decrypt a **known pre-incident test envelope** and verify the plaintext. Only resume normal traffic after decryption succeeds.
+
+## 2. Missing Database & `.canis-recovery`
+
+* **Never run `--init-db` for recovery:** `--init-db` creates a blank database and cannot recover existing keys or decrypt old envelopes.
+* **Handling `db.dat.canis-recovery`:** During writes, CANIS moves the previous `db.dat` to `db.dat.canis-recovery` before moving the new file into place. If a crash interrupts a write, `db.dat.canis-recovery` holds the previous committed state. Back it up, verify its matching `master.key`, rename it to `db.dat`, and follow the recovery procedure above.
+* **Using automatic snapshots:** If `db.dat` is lost or corrupted, check `CANIS_BACKUP_DIR` (default: `./backups`) for the latest `db-<timestamp>-<seq>.dat` file and restore it using the procedure above.
+
+## 3. Filesystem & Crash Validation
+
+* **Single filesystem:** Keep `db.dat`, temporary files, and `db.dat.canis-recovery` in the same directory on a filesystem that supports atomic same-directory moves.
+* **Crash durability:** CANIS calls `force(true)` (fsync) on staged files and backup snapshots before atomic rename, but does not fsync directory metadata. Before using a new filesystem or mount layout in production, test sudden power loss (e.g., VM hard reset) to confirm that either `db.dat` or `db.dat.canis-recovery` survives intact and decrypts a test envelope.
+* **Append-only backups (optional):** For extra protection against accidental deletion, set `CANIS_BACKUP_RETENTION=0` and apply `chattr +a` (Linux) on `CANIS_BACKUP_DIR` so CANIS can write new snapshots without being able to delete or overwrite existing ones.
+>>>>>>> Stashed changes

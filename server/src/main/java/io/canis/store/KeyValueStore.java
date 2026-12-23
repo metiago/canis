@@ -2,16 +2,9 @@ package io.canis.store;
 
 import io.canis.crypto.Cryptographer;
 import io.canis.crypto.SymmetricGenerator;
-import io.canis.protocol.ServiceNameValidator;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -23,16 +16,10 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.security.Signature;
-import java.security.interfaces.RSAPrivateKey;
-import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -47,14 +34,12 @@ import org.slf4j.LoggerFactory;
 public final class KeyValueStore {
 
     private static final Logger logger = LoggerFactory.getLogger(KeyValueStore.class);
-    private static final byte[] STORE_MAGIC = "CANISDB1".getBytes(StandardCharsets.US_ASCII);
-    private static final int MAX_ENTRIES = 100_000;
-    private static final int MAX_FIELD_BYTES = 1_000_000;
     private static final int MAX_DATABASE_BYTES = 256 * 1024 * 1024;
     private Map<String, StoredKey> store;
     private final Path filePath;
     private final Path recoveryPath;
     private final Path keyPath;
+    private final DatabaseBackupManager backupManager;
     private final SymmetricGenerator symmetricGenerator;
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private byte[] expectedDigest;
@@ -66,6 +51,10 @@ public final class KeyValueStore {
     }
 
     public KeyValueStore(String filePath, String secretKeyPath) {
+        this(filePath, secretKeyPath, null);
+    }
+
+    public KeyValueStore(String filePath, String secretKeyPath, DatabaseBackupManager backupManager) {
         this.symmetricGenerator = new SymmetricGenerator(secretKeyPath);
         if (filePath == null || filePath.isBlank()) {
             throw new IllegalStateException("CANIS database path is not configured");
@@ -78,6 +67,10 @@ public final class KeyValueStore {
         this.recoveryPath = this.filePath.resolveSibling(this.filePath.getFileName() + ".canis-recovery");
         this.keyPath = Path.of(secretKeyPath).toAbsolutePath().normalize();
         this.store = new ConcurrentHashMap<>();
+        this.backupManager = backupManager != null
+                ? backupManager
+                : DatabaseBackupManager.fromEnvironment(this.filePath, this.keyPath);
+
         loadFromFile();
     }
 
@@ -109,9 +102,12 @@ public final class KeyValueStore {
     }
 
     private static byte[] createEncryptedHeader(SymmetricGenerator cipher) throws Exception {
-        byte[] plain = new byte[STORE_MAGIC.length + Integer.BYTES];
-        System.arraycopy(STORE_MAGIC, 0, plain, 0, STORE_MAGIC.length);
-        return cipher.encrypt(plain);
+        byte[] plain = StoreSerializer.serialize(Map.of());
+        try {
+            return cipher.encrypt(plain);
+        } finally {
+            Arrays.fill(plain, (byte) 0);
+        }
     }
 
     private static void writeNewDatabaseFile(Path database, byte[] data) throws IOException {
@@ -146,7 +142,7 @@ public final class KeyValueStore {
                 byte[] encryptedData = readDatabase();
                 byte[] decryptedData = symmetricGenerator.decrypt(encryptedData);
                 try {
-                    store = deserializeVersionedStore(decryptedData);
+                    store = StoreSerializer.deserialize(decryptedData);
                 } finally {
                     Arrays.fill(decryptedData, (byte) 0);
                 }
@@ -166,8 +162,13 @@ public final class KeyValueStore {
         boolean recoveryReserved = false;
         try {
             ensureHealthy();
-            byte[] serializedData = serializeStore(store);
-            byte[] encryptedData = symmetricGenerator.encrypt(serializedData);
+            byte[] serializedData = StoreSerializer.serialize(store);
+            byte[] encryptedData;
+            try {
+                encryptedData = symmetricGenerator.encrypt(serializedData);
+            } finally {
+                Arrays.fill(serializedData, (byte) 0);
+            }
             temporary = Files.createTempFile(filePath.getParent(), ".canis-db-", ".tmp");
             try (FileChannel output =
                     FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
@@ -177,6 +178,7 @@ public final class KeyValueStore {
                 }
                 output.force(true);
             }
+            backupManager.backup(encryptedData);
             ensureHealthy();
             Files.createFile(recoveryPath);
             recoveryReserved = true;
@@ -285,13 +287,18 @@ public final class KeyValueStore {
 
     /** Creates an entry only when the key is absent, without replacing existing key material. */
     public boolean create(String key) throws NoSuchAlgorithmException {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
-        KeyPair pair = generator.generateKeyPair();
-        StoredKey value = new StoredKey(
-                key,
-                Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()),
-                Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded()));
+        KeyPair pair = Cryptographer.generateRsaKeyPair();
+        byte[] publicEncoded = pair.getPublic().getEncoded();
+        byte[] privateEncoded = pair.getPrivate().getEncoded();
+        StoredKey value;
+        try {
+            value = new StoredKey(
+                    key,
+                    Base64.getEncoder().encodeToString(publicEncoded),
+                    Base64.getEncoder().encodeToString(privateEncoded));
+        } finally {
+            Arrays.fill(privateEncoded, (byte) 0);
+        }
         lock.writeLock().lock();
         try {
             ensureHealthy();
@@ -367,7 +374,7 @@ public final class KeyValueStore {
                 throw new NoSuchElementException("Key not found");
             }
             try {
-                byte[] encoded = Base64.getDecoder().decode(value.privateKey);
+                byte[] encoded = Base64.getDecoder().decode(value.privateKey());
                 try {
                     PrivateKey privateKey =
                             KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(encoded));
@@ -380,140 +387,6 @@ public final class KeyValueStore {
             }
         } finally {
             lock.readLock().unlock();
-        }
-    }
-
-    private byte[] serializeStore(Map<String, StoredKey> map) throws IOException {
-        ByteArrayOutputStream byteStream = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(byteStream)) {
-            out.write(STORE_MAGIC);
-            out.writeInt(map.size());
-            for (Map.Entry<String, StoredKey> mapEntry : map.entrySet()) {
-                StoredKey entry = mapEntry.getValue();
-                writeString(out, mapEntry.getKey());
-                writeString(out, entry.name);
-                writeString(out, entry.publicKey);
-                writeString(out, entry.privateKey);
-            }
-        }
-        return byteStream.toByteArray();
-    }
-
-    private Map<String, StoredKey> deserializeVersionedStore(byte[] data) throws IOException {
-        Map<String, StoredKey> result = new ConcurrentHashMap<>();
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
-            byte[] magic = new byte[STORE_MAGIC.length];
-            in.readFully(magic);
-            if (!Arrays.equals(magic, STORE_MAGIC)) {
-                throw new IOException("Invalid CANIS store format.");
-            }
-
-            int count = in.readInt();
-            if (count < 0 || count > MAX_ENTRIES) {
-                throw new IOException("Invalid CANIS store entry count: " + count);
-            }
-
-            for (int i = 0; i < count; i++) {
-                String key = readString(in);
-                String name = readString(in);
-                String publicKey = readString(in);
-                String privateKey = readString(in);
-                if (key == null
-                        || name == null
-                        || publicKey == null
-                        || privateKey == null
-                        || !key.equals(name)
-                        || !ServiceNameValidator.isValid(name)) {
-                    throw new IOException("Invalid CANIS store entry.");
-                }
-                validateKeyPair(publicKey, privateKey);
-                if (result.putIfAbsent(key, new StoredKey(name, publicKey, privateKey)) != null) {
-                    throw new IOException("Duplicate CANIS store entry");
-                }
-            }
-            if (in.read() != -1) {
-                throw new IOException("Trailing CANIS store data");
-            }
-        }
-        return result;
-    }
-
-    private void writeString(DataOutputStream out, String value) throws IOException {
-        if (value == null) {
-            out.writeInt(-1);
-            return;
-        }
-
-        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-        out.writeInt(bytes.length);
-        out.write(bytes);
-    }
-
-    private String readString(DataInputStream in) throws IOException {
-        int length = in.readInt();
-        if (length < 0 || length > MAX_FIELD_BYTES || length > in.available()) {
-            return null;
-        }
-        byte[] bytes = new byte[length];
-        in.readFully(bytes);
-        return StandardCharsets.UTF_8
-                .newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(java.nio.ByteBuffer.wrap(bytes))
-                .toString();
-    }
-
-    private static void validateKeyPair(String publicEncoding, String privateEncoding) throws IOException {
-        byte[] publicBytes = null;
-        byte[] privateBytes = null;
-        try {
-            publicBytes = Base64.getDecoder().decode(publicEncoding);
-            privateBytes = Base64.getDecoder().decode(privateEncoding);
-            KeyFactory factory = KeyFactory.getInstance("RSA");
-            PublicKey publicKey = factory.generatePublic(new X509EncodedKeySpec(publicBytes));
-            PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(privateBytes));
-            if (!(publicKey instanceof RSAPublicKey rsaPublic)
-                    || !(privateKey instanceof RSAPrivateKey rsaPrivate)
-                    || !rsaPublic.getModulus().equals(rsaPrivate.getModulus())
-                    || !Arrays.equals(publicBytes, publicKey.getEncoded())
-                    || !Arrays.equals(privateBytes, privateKey.getEncoded())) {
-                throw new IOException("Invalid CANIS store RSA key pair");
-            }
-            Signature proof = Signature.getInstance("SHA256withRSA");
-            proof.initSign(privateKey);
-            proof.update(STORE_MAGIC);
-            byte[] signature = proof.sign();
-            proof.initVerify(publicKey);
-            proof.update(STORE_MAGIC);
-            if (!proof.verify(signature)) {
-                throw new IOException("Invalid CANIS store RSA key pair");
-            }
-        } catch (GeneralSecurityException | IllegalArgumentException e) {
-            throw new IOException("Invalid CANIS store RSA key pair");
-        } finally {
-            if (publicBytes != null) {
-                Arrays.fill(publicBytes, (byte) 0);
-            }
-            if (privateBytes != null) {
-                Arrays.fill(privateBytes, (byte) 0);
-            }
-        }
-    }
-
-    private static final class StoredKey {
-        private final String name;
-        private final String publicKey;
-        private final String privateKey;
-
-        private StoredKey(String name, String publicKey, String privateKey) {
-            this.name = name;
-            this.publicKey = publicKey;
-            this.privateKey = privateKey;
-        }
-
-        private Entry metadata() {
-            return new Entry(name, publicKey);
         }
     }
 }
