@@ -5,7 +5,6 @@ import static io.canis.handlers.Command.LOGIN;
 
 import io.canis.audit.AuditEvent;
 import io.canis.audit.AuditEvent.FailureCategory;
-import io.canis.models.LoginCredentials;
 import io.canis.net.BoundedLineReader;
 import io.canis.net.BoundedLineReader.LineTooLongException;
 import io.canis.protocol.ServiceNameValidator;
@@ -19,6 +18,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class LoginAuthenticator {
+
+    private record LoginCredentials(String username, String password) {}
 
     private static final Logger logger = LoggerFactory.getLogger(LoginAuthenticator.class);
 
