@@ -56,25 +56,23 @@ public class Cryptographer {
         return generator.generateKeyPair();
     }
 
-    public static void validateRsaKeyPair(String publicEncoding, String privateEncoding) throws IOException {
+    public static void validateRsaKeyPair(String publicEncoding, byte[] rawPrivateKey) throws IOException {
         byte[] publicBytes = null;
-        byte[] privateBytes = null;
         byte[] canonicalPrivateBytes = null;
         try {
-            if (publicEncoding == null || privateEncoding == null) {
+            if (publicEncoding == null || rawPrivateKey == null) {
                 throw new IOException("Invalid CANIS store RSA key pair");
             }
             publicBytes = Base64.getDecoder().decode(publicEncoding);
-            privateBytes = Base64.getDecoder().decode(privateEncoding);
             KeyFactory factory = KeyFactory.getInstance(RSA_ALGORITHM);
             PublicKey publicKey = factory.generatePublic(new X509EncodedKeySpec(publicBytes));
-            PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(privateBytes));
+            PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(rawPrivateKey));
             canonicalPrivateBytes = privateKey.getEncoded();
             if (!(publicKey instanceof RSAPublicKey rsaPublic)
                     || !(privateKey instanceof RSAPrivateKey rsaPrivate)
                     || !rsaPublic.getModulus().equals(rsaPrivate.getModulus())
                     || !Arrays.equals(publicBytes, publicKey.getEncoded())
-                    || !Arrays.equals(privateBytes, canonicalPrivateBytes)) {
+                    || !Arrays.equals(rawPrivateKey, canonicalPrivateBytes)) {
                 throw new IOException("Invalid CANIS store RSA key pair");
             }
             Signature proof = Signature.getInstance(RSA_SIGNATURE_ALGORITHM);
@@ -91,9 +89,6 @@ public class Cryptographer {
         } finally {
             if (publicBytes != null) {
                 Arrays.fill(publicBytes, (byte) 0);
-            }
-            if (privateBytes != null) {
-                Arrays.fill(privateBytes, (byte) 0);
             }
             if (canonicalPrivateBytes != null) {
                 Arrays.fill(canonicalPrivateBytes, (byte) 0);

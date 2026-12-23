@@ -81,6 +81,7 @@ public class Server {
             store.ensureHealthy();
         } catch (RuntimeException e) {
             shutdownExecutor();
+            store.close();
             throw e;
         }
 
@@ -131,6 +132,7 @@ public class Server {
             running = false;
             serverSocket = null;
             shutdownExecutor();
+            store.close();
         }
     }
 
@@ -222,6 +224,8 @@ public class Server {
         if (args.length != 0) {
             throw new IllegalArgumentException("Usage: Server [--init-db]");
         }
-        new Server().start();
+        Server server = new Server();
+        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "canis-shutdown"));
+        server.start();
     }
 }

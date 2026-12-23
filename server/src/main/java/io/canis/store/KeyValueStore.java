@@ -31,7 +31,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public final class KeyValueStore {
+public final class KeyValueStore implements AutoCloseable {
 
     private static final Logger logger = LoggerFactory.getLogger(KeyValueStore.class);
     private static final int MAX_DATABASE_BYTES = 256 * 1024 * 1024;
@@ -148,6 +148,10 @@ public final class KeyValueStore {
                 }
                 remember(encryptedData);
             } catch (Exception e) {
+                for (StoredKey entry : store.values()) {
+                    entry.privateKey().close();
+                }
+                store.clear();
                 logger.error("CANIS database startup rejected: missing, unreadable, or invalid database");
                 throw new IllegalStateException("Unable to load CANIS database; recovery required");
             }
@@ -160,6 +164,7 @@ public final class KeyValueStore {
         Path temporary = null;
         boolean oldDatabaseMoved = false;
         boolean recoveryReserved = false;
+
         try {
             ensureHealthy();
             byte[] serializedData = StoreSerializer.serialize(store);
@@ -187,6 +192,7 @@ public final class KeyValueStore {
             Files.move(temporary, filePath, StandardCopyOption.ATOMIC_MOVE);
             remember(encryptedData);
             Files.delete(recoveryPath);
+
         } catch (Exception e) {
             if (recoveryReserved && !oldDatabaseMoved) {
                 try {
@@ -287,29 +293,23 @@ public final class KeyValueStore {
 
     /** Creates an entry only when the key is absent, without replacing existing key material. */
     public boolean create(String key) throws NoSuchAlgorithmException {
-        KeyPair pair = Cryptographer.generateRsaKeyPair();
-        byte[] publicEncoded = pair.getPublic().getEncoded();
-        byte[] privateEncoded = pair.getPrivate().getEncoded();
-        StoredKey value;
-        try {
-            value = new StoredKey(
-                    key,
-                    Base64.getEncoder().encodeToString(publicEncoded),
-                    Base64.getEncoder().encodeToString(privateEncoded));
-        } finally {
-            Arrays.fill(privateEncoded, (byte) 0);
-        }
         lock.writeLock().lock();
         try {
             ensureHealthy();
             if (store.containsKey(key)) {
                 return false;
             }
+            KeyPair pair = Cryptographer.generateRsaKeyPair();
+            StoredKey value = new StoredKey(
+                    key,
+                    Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()),
+                    new OffHeapSecret(pair.getPrivate().getEncoded()));
             store.put(key, value);
             try {
                 saveToFile();
             } catch (RuntimeException e) {
                 store.remove(key);
+                value.privateKey().close();
                 throw e;
             }
             return true;
@@ -342,6 +342,9 @@ public final class KeyValueStore {
                 }
                 throw e;
             }
+            if (removed != null) {
+                removed.privateKey().close();
+            }
         } finally {
             lock.writeLock().unlock();
         }
@@ -370,11 +373,13 @@ public final class KeyValueStore {
         try {
             ensureHealthy();
             StoredKey value = store.get(key);
+
             if (value == null) {
                 throw new NoSuchElementException("Key not found");
             }
+
             try {
-                byte[] encoded = Base64.getDecoder().decode(value.privateKey());
+                byte[] encoded = value.privateKey().copyToHeap();
                 try {
                     PrivateKey privateKey =
                             KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(encoded));
@@ -387,6 +392,20 @@ public final class KeyValueStore {
             }
         } finally {
             lock.readLock().unlock();
+        }
+    }
+
+    @Override
+    public void close() {
+        lock.writeLock().lock();
+        try {
+            healthy = false;
+            for (StoredKey entry : store.values()) {
+                entry.privateKey().close();
+            }
+            store.clear();
+        } finally {
+            lock.writeLock().unlock();
         }
     }
 }
