@@ -6,7 +6,6 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFileAttributes;
@@ -16,6 +15,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
@@ -46,9 +46,12 @@ public final class DatabaseBackupManager {
             return disabled();
         }
 
-        Path dir = (envDir != null && !envDir.isBlank())
-                ? Path.of(envDir.trim())
-                : databasePath.toAbsolutePath().normalize().getParent().resolve("backups");
+        Path dir = Optional.ofNullable(envDir)
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .map(Path::of)
+                .orElseGet(() ->
+                        databasePath.toAbsolutePath().normalize().getParent().resolve("backups"));
 
         String envRet = System.getenv("CANIS_BACKUP_RETENTION");
         int retention = (envRet != null && !envRet.isBlank()) ? Integer.parseInt(envRet.trim()) : DEFAULT_RETENTION;
@@ -92,21 +95,14 @@ public final class DatabaseBackupManager {
             return;
         }
         validateDirectory(backupDir);
-
-        Path tmp = Files.createTempFile(backupDir, ".canis-bkp-", ".tmp");
-        try {
-            try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buf = ByteBuffer.wrap(encryptedData);
-                while (buf.hasRemaining()) {
-                    out.write(buf);
-                }
-                out.force(true);
+        var fileName = "db-%d-%d.dat".formatted(Instant.now().toEpochMilli(), sequence.incrementAndGet());
+        var target = backupDir.resolve(fileName);
+        try (FileChannel out = openSnapshotChannel(target)) {
+            ByteBuffer buf = ByteBuffer.wrap(encryptedData);
+            while (buf.hasRemaining()) {
+                out.write(buf);
             }
-            Path target =
-                    backupDir.resolve("db-" + Instant.now().toEpochMilli() + "-" + sequence.incrementAndGet() + ".dat");
-            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(tmp);
+            out.force(true);
         }
 
         if (maxRetention > 0) {
@@ -114,11 +110,25 @@ public final class DatabaseBackupManager {
         }
     }
 
+    private static FileChannel openSnapshotChannel(Path target) throws IOException {
+        var options = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+        if (target.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            var perms = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
+            try {
+                return FileChannel.open(target, options, perms);
+            } catch (UnsupportedOperationException _) {
+                // Ignore unsupported POSIX attributes on filesystems that do not allow setting them on open.
+            }
+        }
+        return FileChannel.open(target, options);
+    }
+
     private void pruneOldBackups() throws IOException {
         try (var stream = Files.list(backupDir)) {
             var files = stream.filter(p -> p.getFileName().toString().matches("db-\\d+-\\d+\\.dat"))
                     .sorted(Comparator.comparing(p -> p.getFileName().toString()))
                     .toList();
+
             for (int i = 0; i < files.size() - maxRetention; i++) {
                 Files.deleteIfExists(files.get(i));
             }
@@ -126,18 +136,22 @@ public final class DatabaseBackupManager {
     }
 
     private static void validateDirectory(Path dir) throws IOException {
+
         BasicFileAttributes basic = Files.readAttributes(dir, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (!basic.isDirectory()) {
             throw new IOException("Backup path is not a regular directory");
         }
+
         if (dir.getFileSystem().supportedFileAttributeViews().contains("posix")) {
             PosixFileAttributes posix = Files.readAttributes(dir, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             String user = ProcessHandle.current()
                     .info()
                     .user()
                     .orElseThrow(() -> new IOException("Process identity unavailable"));
+
             UserPrincipal current =
                     dir.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName(user);
+
             Set<PosixFilePermission> forbidden = EnumSet.of(
                     PosixFilePermission.GROUP_READ,
                     PosixFilePermission.GROUP_WRITE,
@@ -145,6 +159,7 @@ public final class DatabaseBackupManager {
                     PosixFilePermission.OTHERS_READ,
                     PosixFilePermission.OTHERS_WRITE,
                     PosixFilePermission.OTHERS_EXECUTE);
+
             if (!posix.owner().equals(current) || posix.permissions().stream().anyMatch(forbidden::contains)) {
                 throw new IOException("Backup directory has unsafe ownership or permissions");
             }

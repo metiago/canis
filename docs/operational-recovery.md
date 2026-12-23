@@ -20,8 +20,8 @@ CANIS does not support automatic failover or distributed recovery. If startup fa
 
 ## 3. Filesystem requirements & crash testing
 
-* **Same-filesystem requirement:** Keep `db.dat`, staged temp files, and `db.dat.canis-recovery` in the same directory on a single filesystem that supports atomic same-directory renames. CANIS syncs (`force(true)` / `fsync`) staged database files and backup snapshots before atomic rename, but does not sync directory metadata across the rename steps.
-* **Append-only backups (optional):** For extra protection against accidental deletion, set `CANIS_BACKUP_RETENTION=0` and apply `chattr +a` (Linux) on `CANIS_BACKUP_DIR` so CANIS can write new snapshots without being able to delete or overwrite existing ones.
+* **Same-filesystem requirement:** Keep `db.dat`, staged temp files, and `db.dat.canis-recovery` in the same directory on a single filesystem that supports atomic same-directory renames. CANIS syncs (`force(true)` / `fsync`) staged database files before atomic rename to `db.dat`, while backup snapshots in `CANIS_BACKUP_DIR` are created directly under unique filenames (`db-<epochMillis>-<seq>.dat`) with `CREATE_NEW` and synced via `force(true)` / `fsync` (no temp-file rename inside the backup directory). CANIS does not sync directory metadata across file creation or rename steps.
+* **Append-only backups (optional):** For extra protection against accidental deletion, set `CANIS_BACKUP_RETENTION=0` and apply `chattr +a` (Linux) on `CANIS_BACKUP_DIR` so CANIS can write new snapshots directly via `CREATE_NEW` + `force(true)` without renaming, deleting, or overwriting existing ones.
 * **Validating new storage layouts:** Before deploying to a new filesystem or mount setup, test sudden power-loss behavior (e.g., VM hard-off) on a disposable instance with identical storage settings:
   1. Snapshot the disk before inspecting files after the simulated crash.
   2. Verify that startup and `--init-db` block if a `.canis-recovery` file is left behind.

@@ -32,7 +32,7 @@ This creates `db.dat` in your current working directory and will not overwrite e
 
 ## 3. Automatic backups
 
-On every write (`|set` or `|del`), CANIS atomically writes an encrypted snapshot (`db-<epochMillis>-<seq>.dat`) before updating the active `db.dat`. If a backup write fails, the operation aborts so no key is created or modified without a backup.
+On every write (`|set` or `|del`), CANIS writes a new encrypted snapshot (`db-<epochMillis>-<seq>.dat`, `0600` on POSIX) directly into `CANIS_BACKUP_DIR` using `CREATE_NEW` and `fsync` (`force(true)`) before atomically swapping the active `db.dat`. Writing directly to a unique filename without a temporary-file rename allows `CANIS_BACKUP_DIR` to work with append-only directories (`chattr +a`). If a backup write fails, the operation aborts so no key is created or modified without a backup.
 
 * **`CANIS_BACKUP_DIR`:** Directory for automatic snapshots. Defaults to `./backups` next to `db.dat` (created with `0700` on POSIX). Must be a regular directory (no symlinks) owned by the CANIS service user with `0700` permissions, and cannot be the same directory as `CANIS_SECRET_KEY`. Set to `disabled` to turn off automatic backups.
 * **`CANIS_BACKUP_RETENTION`:** Number of snapshots to keep (default: `20`). Set to `0` to disable deletion for append-only setups (e.g., Linux `chattr +a`).
