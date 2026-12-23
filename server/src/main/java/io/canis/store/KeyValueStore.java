@@ -493,20 +493,40 @@ public final class KeyValueStore implements AutoCloseable {
                 String key = readString(in);
                 String name = readString(in);
                 String publicKey = readString(in);
-                String privateKey = readString(in);
-                if (key == null
-                        || name == null
-                        || publicKey == null
-                        || privateKey == null
-                        || !key.equals(name)
-                        || !ServiceNameValidator.isValid(name)) {
-                    throw new IOException("Invalid CANIS store entry.");
-                }
-                validateKeyPair(publicKey, privateKey);
-                OffHeapSecret secret = new OffHeapSecret(Base64.getDecoder().decode(privateKey));
-                if (result.putIfAbsent(key, new StoredKey(name, publicKey, secret)) != null) {
-                    secret.close();
-                    throw new IOException("Duplicate CANIS store entry");
+                byte[] privateKeyBase64 = readBytes(in);
+                byte[] rawPrivateKey = null;
+                OffHeapSecret secret = null;
+                boolean stored = false;
+                try {
+                    if (key == null
+                            || name == null
+                            || publicKey == null
+                            || privateKeyBase64 == null
+                            || !key.equals(name)
+                            || !ServiceNameValidator.isValid(name)) {
+                        throw new IOException("Invalid CANIS store entry.");
+                    }
+                    try {
+                        rawPrivateKey = Base64.getDecoder().decode(privateKeyBase64);
+                    } catch (IllegalArgumentException e) {
+                        throw new IOException("Invalid CANIS store RSA key pair");
+                    }
+                    validateKeyPair(publicKey, rawPrivateKey);
+                    secret = new OffHeapSecret(rawPrivateKey);
+                    if (result.putIfAbsent(key, new StoredKey(name, publicKey, secret)) != null) {
+                        throw new IOException("Duplicate CANIS store entry");
+                    }
+                    stored = true;
+                } finally {
+                    if (privateKeyBase64 != null) {
+                        Arrays.fill(privateKeyBase64, (byte) 0);
+                    }
+                    if (rawPrivateKey != null) {
+                        Arrays.fill(rawPrivateKey, (byte) 0);
+                    }
+                    if (secret != null && !stored) {
+                        secret.close();
+                    }
                 }
             }
             if (in.read() != -1) {
@@ -537,20 +557,38 @@ public final class KeyValueStore implements AutoCloseable {
                 .toString();
     }
 
-    private static void validateKeyPair(String publicEncoding, String privateEncoding) throws IOException {
+    private byte[] readBytes(DataInputStream in) throws IOException {
+        int length = in.readInt();
+        if (length == -1) {
+            return null;
+        }
+        if (length < 0 || length > MAX_FIELD_BYTES || length > in.available()) {
+            throw new IOException("Invalid CANIS store field length");
+        }
+        byte[] bytes = new byte[length];
+        try {
+            in.readFully(bytes);
+            return bytes;
+        } catch (IOException | RuntimeException e) {
+            Arrays.fill(bytes, (byte) 0);
+            throw e;
+        }
+    }
+
+    private static void validateKeyPair(String publicEncoding, byte[] rawPrivateKey) throws IOException {
         byte[] publicBytes = null;
-        byte[] privateBytes = null;
+        byte[] canonicalPrivateBytes = null;
         try {
             publicBytes = Base64.getDecoder().decode(publicEncoding);
-            privateBytes = Base64.getDecoder().decode(privateEncoding);
             KeyFactory factory = KeyFactory.getInstance("RSA");
             PublicKey publicKey = factory.generatePublic(new X509EncodedKeySpec(publicBytes));
-            PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(privateBytes));
+            PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(rawPrivateKey));
+            canonicalPrivateBytes = privateKey.getEncoded();
             if (!(publicKey instanceof RSAPublicKey rsaPublic)
                     || !(privateKey instanceof RSAPrivateKey rsaPrivate)
                     || !rsaPublic.getModulus().equals(rsaPrivate.getModulus())
                     || !Arrays.equals(publicBytes, publicKey.getEncoded())
-                    || !Arrays.equals(privateBytes, privateKey.getEncoded())) {
+                    || !Arrays.equals(rawPrivateKey, canonicalPrivateBytes)) {
                 throw new IOException("Invalid CANIS store RSA key pair");
             }
             Signature proof = Signature.getInstance("SHA256withRSA");
@@ -568,8 +606,8 @@ public final class KeyValueStore implements AutoCloseable {
             if (publicBytes != null) {
                 Arrays.fill(publicBytes, (byte) 0);
             }
-            if (privateBytes != null) {
-                Arrays.fill(privateBytes, (byte) 0);
+            if (canonicalPrivateBytes != null) {
+                Arrays.fill(canonicalPrivateBytes, (byte) 0);
             }
         }
     }

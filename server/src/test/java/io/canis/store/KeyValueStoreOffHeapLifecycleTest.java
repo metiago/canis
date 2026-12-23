@@ -11,6 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.canis.MasterKeyTestSupport;
 import io.canis.crypto.Cryptographer;
+import io.canis.crypto.SymmetricGenerator;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -18,6 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.PublicKey;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
@@ -255,6 +261,122 @@ class KeyValueStoreOffHeapLifecycleTest {
         assertFalse(escapedRef.isHealthy());
         assertThrows(IllegalStateException.class, secret::copyToHeap);
         assertThrows(IllegalStateException.class, () -> escapedRef.get("serviceA"));
+    }
+
+    @Test
+    void deserializeRejectsDuplicateValidEntriesNullAndInvalidPrivateKeyFields() throws Exception {
+        Path masterKey = tempDir.resolve("deser-errors.key");
+        MasterKeyTestSupport.provision(masterKey);
+        SymmetricGenerator cipher = new SymmetricGenerator(masterKey.toString());
+
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        KeyPair first = generator.generateKeyPair();
+        KeyPair second = generator.generateKeyPair();
+        byte[] firstPub = Base64.getEncoder().encode(first.getPublic().getEncoded());
+        byte[] firstPriv = Base64.getEncoder().encode(first.getPrivate().getEncoded());
+        byte[] secondPub = Base64.getEncoder().encode(second.getPublic().getEncoded());
+        byte[] secondPriv = Base64.getEncoder().encode(second.getPrivate().getEncoded());
+
+        // Duplicate valid RSA entries with the same key name
+        byte[] duplicateValid = storeBytes(out -> {
+            out.write("CANISDB1".getBytes(StandardCharsets.US_ASCII));
+            out.writeInt(2);
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, firstPub);
+            writeField(out, firstPriv);
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, secondPub);
+            writeField(out, secondPriv);
+        });
+        assertRejectedStore(cipher, masterKey, "duplicate-valid.db", duplicateValid);
+
+        // Null private key field (-1 length)
+        byte[] nullPrivateKey = storeBytes(out -> {
+            out.write("CANISDB1".getBytes(StandardCharsets.US_ASCII));
+            out.writeInt(1);
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, firstPub);
+            out.writeInt(-1);
+        });
+        assertRejectedStore(cipher, masterKey, "null-private.db", nullPrivateKey);
+
+        // Negative invalid private key length (< -1)
+        byte[] negativePrivateLength = storeBytes(out -> {
+            out.write("CANISDB1".getBytes(StandardCharsets.US_ASCII));
+            out.writeInt(1);
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, firstPub);
+            out.writeInt(-2);
+        });
+        assertRejectedStore(cipher, masterKey, "negative-length.db", negativePrivateLength);
+
+        // Oversized private key length (> MAX_FIELD_BYTES)
+        byte[] oversizedPrivateLength = storeBytes(out -> {
+            out.write("CANISDB1".getBytes(StandardCharsets.US_ASCII));
+            out.writeInt(1);
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, firstPub);
+            out.writeInt(2_000_000);
+        });
+        assertRejectedStore(cipher, masterKey, "oversized-private.db", oversizedPrivateLength);
+
+        // Truncated private key payload
+        byte[] truncatedPrivate = storeBytes(out -> {
+            out.write("CANISDB1".getBytes(StandardCharsets.US_ASCII));
+            out.writeInt(1);
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, firstPub);
+            out.writeInt(firstPriv.length);
+            out.write(firstPriv, 0, firstPriv.length / 2);
+        });
+        assertRejectedStore(cipher, masterKey, "truncated-private.db", truncatedPrivate);
+
+        // Corrupted Base64 private key after a valid first entry
+        byte[] corruptedSecondEntry = storeBytes(out -> {
+            out.write("CANISDB1".getBytes(StandardCharsets.US_ASCII));
+            out.writeInt(2);
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, "serviceA".getBytes(StandardCharsets.UTF_8));
+            writeField(out, firstPub);
+            writeField(out, firstPriv);
+            writeField(out, "serviceB".getBytes(StandardCharsets.UTF_8));
+            writeField(out, "serviceB".getBytes(StandardCharsets.UTF_8));
+            writeField(out, secondPub);
+            writeField(out, new byte[] {(byte) 0xFF, '!', '!', '!'});
+        });
+        assertRejectedStore(cipher, masterKey, "corrupted-second.db", corruptedSecondEntry);
+    }
+
+    private void assertRejectedStore(SymmetricGenerator cipher, Path masterKey, String filename, byte[] plaintext)
+            throws Exception {
+        Path database = tempDir.resolve(filename);
+        Files.write(database, cipher.encrypt(plaintext));
+        assertThrows(IllegalStateException.class, () -> new KeyValueStore(database.toString(), masterKey.toString()));
+    }
+
+    @FunctionalInterface
+    private interface StoreWriter {
+        void write(DataOutputStream out) throws IOException;
+    }
+
+    private static byte[] storeBytes(StoreWriter writer) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            writer.write(out);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static void writeField(DataOutputStream out, byte[] value) throws IOException {
+        out.writeInt(value.length);
+        out.write(value);
     }
 
     private static void assertLiveNativeSecret(OffHeapSecret secret) throws Exception {
